@@ -233,6 +233,8 @@ async def test_la_errata_se_dice_al_guardar(jarvis):
     assert "ATENCIÓN: usa nombres que no existen: «estadoEmoji» en la línea 4 (¿«estado_emoji»?)" in done.text
     again = await use(jarvis, ctx, "files_edit", path="app.py", find="        estado_emoji = t\n", replace="        estado_emoji = str(t)\n")
     assert "ATENCIÓN" not in again.text, "lo que ya estaba no se repite en cada cambio"
+    shown = again.text.split("Así queda, líneas 1 a 4:\n")[1]
+    assert shown == code.replace("emoji = t", "emoji = str(t)").rstrip(), "si no ve cómo ha quedado, vuelve a leer el archivo a trozos"
     fixed = await use(jarvis, ctx, "files_edit", path="app.py", find="print(estadoEmoji)", replace="print(estado_emoji, total)")
     assert "«total»" in fixed.text and "estadoEmoji" not in fixed.text
 

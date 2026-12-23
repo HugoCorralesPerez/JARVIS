@@ -30,9 +30,9 @@ Las herramientas exactas de cada uno están en [TOOLS.md](TOOLS.md) y en Agents,
 
 1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente, crear dependencias circulares ni encargar un archivo a quien no puede escribirlo.
 2. **Tu visto bueno.** Ves el plan antes de empezar. Puedes aprobarlo, editarlo, o rechazarlo con un comentario para que lo rehaga. Se desactiva en Settings → Autonomía.
-3. **Ejecutar.** Las tareas sin dependencias pendientes empiezan. Cada agente trabaja en un espacio común y recibe los resultados que necesita.
+3. **Ejecutar.** Las tareas sin dependencias pendientes empiezan. Cada agente trabaja en un espacio común, recibe los resultados que necesita y sabe de qué se encargan los demás, para no hacerlo él.
 4. **Comprobar.** El programa verifica hechos: que el archivo prometido existe, que el código es válido, que las pruebas pasan, que las páginas pueden arrancar, que dice haber creado lo que de verdad creó y que unos datos al azar no se presentan como reales. Un fallo aquí nunca se aprueba.
-5. **Auditar.** El Auditor compara el resultado con el encargo. Si pide correcciones, vuelven al agente con su trabajo delante.
+5. **Auditar.** El Auditor compara el resultado con el encargo. Ve cómo ha quedado cada cosa, no los fallos que ya se corrigieron. Si pide correcciones, vuelven al agente con su trabajo delante.
 6. **Recuperar.** Agotados los intentos, el coordinador decide una sola vez: reintentar con otro encargo, cambiar de agente, seguir sin esa tarea o abandonarla. Si aun así queda un trabajo entregado con fallos, como un programa con pruebas que no pasan, se acepta a sabiendas: quien sigue recibe la lista de fallos, y tú también. Si no hay nada entregado, lo que dependía de ello no se intenta a ciegas.
 7. **Presentar.** JARVIS redacta el resultado usando solo lo que ha entregado el equipo, y el Auditor lo revisa entero. Si queda algo sin hacer o entregado con fallos, el programa lo añade al final, lo cuente o no el modelo.
 

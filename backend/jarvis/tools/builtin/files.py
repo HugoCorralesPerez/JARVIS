@@ -299,6 +299,18 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
     return ToolResult(done + warning, {"artifact": artifact})
 
 
+def _now(before: str, after: str) -> str:
+    """Lo cambiado, con dos líneas alrededor. Sin verlo, el modelo releía el archivo a trozos para asegurarse."""
+    old, new = before.splitlines(), after.splitlines()
+    least = min(len(old), len(new))
+    head = next((i for i in range(least) if old[i] != new[i]), least)
+    tail = next((i for i in range(least - head) if old[-1 - i] != new[-1 - i]), least - head)
+    first, last = max(0, head - 2), min(len(new), len(new) - tail + 2)
+    if not 0 < last - first <= 30:
+        return ""
+    return f"\nAsí queda, líneas {first + 1} a {last}:\n{clip('\n'.join(new[first:last]), 2500)}"
+
+
 async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     ctx.workspace.resolve(args.path, write=True)
     path = ctx.workspace.existing(args.path)
@@ -306,7 +318,7 @@ async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     artifact = save(ctx, path, after)
     hand_over(ctx.workspace.root, path, after)
     warning = _mistakes(path, after, before) or await _dead_page(ctx, path)
-    return ToolResult(f"Modificado {ctx.workspace.display(path)}{warning}", {"artifact": artifact})
+    return ToolResult(f"Modificado {ctx.workspace.display(path)}{warning or _now(before, after)}", {"artifact": artifact})
 
 
 def delete_preview(ctx: ToolContext, args: DeleteArgs) -> dict[str, Any]:
