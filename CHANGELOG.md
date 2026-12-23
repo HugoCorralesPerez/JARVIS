@@ -59,6 +59,7 @@ Primera versión completa.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
 - Ese aviso desaparecía de la entrega si el Investigador leía después un archivo de otro agente. Lo que escribe el equipo ya no cuenta como fuente.
 - Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
+- Al Programador se le rechazaban comprobaciones correctas, como `python -c "print(1); print(2)"`, por el punto y coma. Entre comillas ya se admite: nada pasa por un terminal.
 - Si te ibas con una misión en marcha, el Mac se dormía a los pocos minutos y el trabajo se quedaba parado. Ahora sigue despierto mientras haya trabajo, salvo con poca batería.
 - El plan separaba escribir un programa de probarlo, y el segundo agente empezaba de cero. Ahora son una sola tarea.
 - Tras cambiar unas líneas de un archivo, los agentes lo releían a trozos para ver cómo había quedado. Ahora el resultado del cambio ya lo enseña.

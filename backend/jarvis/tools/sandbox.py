@@ -42,6 +42,10 @@ KIT = "la biblioteca estándar (para una web, http.server y sqlite3), numpy, pan
 
 _COREUTILS = ("ls", "cat", "head", "tail", "wc", "grep", "find", "sort", "uniq", "diff", "cut", "stat", "du")
 _GIT_READ = {"status", "diff", "log", "show", "blame", "ls-files", "shortlog", "rev-parse", "grep", "describe"}
+# Nada pasa por un terminal, así que un «;» entre comillas es solo texto del programa. Entre comillas dobles, un terminal
+# sí cambiaría `…` y $(…): quien lo escribe espera un resultado que aquí no llegaría.
+_QUOTED = re.compile(r"""'[^']*'|"((?:\\.|[^"\\])*)\"""", re.S)
+_CHAINED = re.compile(r"[|;&<>`\n]|\$\(")
 _FIND_FORBIDDEN = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprintf", "-fls"}
 
 PROFILE = """
@@ -130,8 +134,12 @@ class Sandbox:
 
     # ── Lista cerrada de comandos ────────────────────────────────────
     def parse(self, command: str) -> list[str]:
-        if re.search(r"[|;&<>`\n]|\$\(", command):
-            raise Invalid("Escribe un solo comando, sin tuberías, redirecciones ni encadenados (| ; & < > ` $())")
+        bare = _QUOTED.sub(lambda m: "".join(re.findall(r"`|\$\(", m[1] or "")), command.strip())
+        if _CHAINED.search(bare):
+            raise Invalid(
+                "Escribe un solo comando, sin tuberías, redirecciones ni encadenados (| ; & < > ` $()). "
+                "Para varios pasos, escribe un programa y ejecútalo con code_run"
+            )
         try:
             argv = shlex.split(command)
         except ValueError as error:

@@ -141,7 +141,7 @@ async def test_una_bomba_de_procesos_se_corta(ready):
     assert not alive, "no deben quedar procesos huérfanos"
 
 
-@pytest.mark.parametrize("command", ["rm -rf /", "curl https://x.com", "sudo ls", "bash -c ls", "git push", "find . -delete", "find . -exec rm {} +", "ls; rm x", "cat a | sh", "echo $(id)", "ls > x"])
+@pytest.mark.parametrize("command", ["rm -rf /", "curl https://x.com", "sudo ls", "bash -c ls", "git push", "find . -delete", "find . -exec rm {} +", "ls; rm x", "cat a | sh", "echo $(id)", "ls > x", "cat 'a' | sh", "ls 'a'; rm x", 'cat "$(id)"', "ls\nrm x"])
 def test_comandos_fuera_de_la_lista(ready, command):
     with pytest.raises((Denied, Invalid)):
         ready.sandbox.parse(command)
@@ -150,6 +150,21 @@ def test_comandos_fuera_de_la_lista(ready, command):
 @pytest.mark.parametrize("command", ["python -V", "ls -la", "git status", "pytest", "grep -rn hola .", "wc -l a.txt"])
 def test_comandos_permitidos(ready, command):
     assert ready.sandbox.parse(command)
+
+
+@pytest.mark.parametrize(("command", "last"), [
+    ('python -c "print(1); print(2)"', "print(1); print(2)"),
+    ("grep -E 'ana|luis' a.txt", "a.txt"),
+    ("python -c 'x = 3\nif x > 2 and x < 9:\n    print(\"sí\")'", 'x = 3\nif x > 2 and x < 9:\n    print("sí")'),
+])
+def test_entre_comillas_no_hay_encadenados(ready, command, last):
+    """El Programador comprobaba algo rápido con «python -c "a; b"» y se lo rechazaban dos veces seguidas."""
+    assert ready.sandbox.parse(command)[-1] == last
+
+
+async def test_un_comando_entre_comillas_no_llega_a_ningun_terminal(ready):
+    text = (await ready.executor.execute(call("shell_run", command="""python -c "import sys; print(sys.argv[1:])" ';ls|cat>x'"""), context(ready, run_id=run_row(ready)))).text
+    assert "[';ls|cat>x']" in text, text
 
 
 async def test_las_pruebas_dicen_si_pasan_o_no(ready):
