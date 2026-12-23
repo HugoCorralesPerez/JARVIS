@@ -28,13 +28,13 @@ Las herramientas exactas de cada uno están en [TOOLS.md](TOOLS.md) y en Agents,
 
 ## Cómo funciona una misión
 
-1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente ni crear dependencias circulares.
+1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente, crear dependencias circulares ni encargar un archivo a quien no puede escribirlo.
 2. **Tu visto bueno.** Ves el plan antes de empezar. Puedes aprobarlo, editarlo, o rechazarlo con un comentario para que lo rehaga. Se desactiva en Settings → Autonomía.
 3. **Ejecutar.** Las tareas sin dependencias pendientes empiezan. Cada agente trabaja en un espacio común y recibe los resultados que necesita.
 4. **Comprobar.** El programa verifica hechos: que el archivo prometido existe, que el código es válido, que las pruebas pasan, que dice haber creado lo que de verdad creó. Un fallo aquí nunca se aprueba.
 5. **Auditar.** El Auditor compara el resultado con el encargo. Si pide correcciones, vuelven al agente con su trabajo delante.
 6. **Recuperar.** Agotados los intentos, el coordinador decide una sola vez: reintentar con otro encargo, cambiar de agente, seguir sin esa tarea o abandonarla. Lo que dependía de una tarea fallida no se intenta a ciegas.
-7. **Presentar.** JARVIS redacta el resultado usando solo lo que ha entregado el equipo, y el Auditor lo revisa entero. Si queda algo sin resolver, lo dice.
+7. **Presentar.** JARVIS redacta el resultado usando solo lo que ha entregado el equipo, y el Auditor lo revisa entero. Si queda algo sin hacer, el programa lo añade al final, lo cuente o no el modelo.
 
 ### Investigar sin fuentes
 
@@ -62,6 +62,7 @@ Trabajan dos misiones a la vez, porque comparten el modelo; las demás hacen col
 | Tareas a la vez | 1 |
 | Pasos de un agente en una tarea | Entre 12 y 24, según el agente |
 | Repetir la misma acción con los mismos datos | 2 veces; a la tercera se le avisa y se corta |
+| Longitud de una respuesta | 4.096 tokens, unas seis páginas. Si no cabe, sigue donde se quedó. Si lo que no cabía era un archivo, lo repite con el doble de sitio |
 
 Se cambian en Settings → Autonomía o para una misión concreta. Tareas a la vez está en 1 porque el Mac tiene una sola GPU: dos generaciones simultáneas van más lentas que en fila.
 

@@ -12,10 +12,10 @@ from jarvis.automations import graph as g
 from jarvis.automations.engine import AutomationIn
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.chat.context import nudges
-from jarvis.chat.service import without_phantoms
 from jarvis.core.errors import Conflict, Invalid
 from jarvis.core.util import MONTHS, dumps, human_day, human_moment, iso, local_now, local_tz, parse_iso
 from jarvis.core.when import Said, asks_for_reminder, first, reminder_text, trigger, understand
+from jarvis.tools.registry import without_phantoms
 
 NOW = datetime(2026, 12, 23, 10, 30, 20, tzinfo=local_tz())  # miércoles
 
@@ -888,6 +888,17 @@ def test_las_citas_sin_fuente_se_quitan():
     assert without_phantoms("Tienes dos [1]:\n1. Pan [2]\n2. Gestor", {1}) == "Tienes dos [1]:\n1. Pan\n2. Gestor"
     assert without_phantoms("Usa `a[1]`, lista[1] y [1](https://x.es)", set()) == "Usa `a[1]`, lista[1] y [1](https://x.es)"
     assert without_phantoms("```\nx = [1]\n```", set()) == "```\nx = [1]\n```"
+
+
+def test_la_lista_final_de_fuentes_inventadas_desaparece():
+    """Un informe sin fuentes acababa con seis «referencias» que no eran nada."""
+    listed = "\n\n[1] Tendencias de la industria.  \n[2] Experiencia previa.\n"
+    assert without_phantoms("Vue es ágil [1]." + listed, set()) == "Vue es ágil."
+    assert without_phantoms("Vue es ágil [1].\n\n---\n\n## 8. Referencias" + listed, set()) == "Vue es ágil."
+    assert without_phantoms("Vue es ágil [1].\n\n## Fuentes" + listed, {1}) == "Vue es ágil [1].\n\n## Fuentes\n\n[1] Tendencias de la industria."
+    kept = "Compra:\n\n[1] manzanas\n[2] peras\n\nY nada más."
+    assert "manzanas" in without_phantoms(kept, set()), "solo se quita una lista de fuentes al final"
+    assert without_phantoms("Enlaces:\n\n[1](https://a.es)\n[2](https://b.es)", set()).count("https") == 2
 
 
 async def test_borrar_una_cita_a_medias_la_detiene(jarvis):

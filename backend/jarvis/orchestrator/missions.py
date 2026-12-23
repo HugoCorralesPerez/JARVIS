@@ -827,7 +827,8 @@ class MissionService:
         )
         reviewed = False
         if run["options"]["audit"] and output and not absent:  # sin el archivo prometido no hay nada sobre lo que opinar
-            files = "\n\n".join(self._excerpt(workspace, a) for a in artifacts[:5])
+            shown = artifacts[:5]
+            files = "\n\n".join(self._excerpt(workspace, a, 24_000 // len(shown)) for a in shown)
             messages = [
                 Message("system", prompts.AUDITOR),
                 Message(
@@ -835,7 +836,7 @@ class MissionService:
                     f"ENCARGO\n{task['title']}\n{clip(task['instructions'], 2500)}\n\nRESULTADO ESPERADO\n{task['deliverable']}\n\n"
                     f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}\nHERRAMIENTAS USADAS\n"
                     + ("\n".join(f"- {c['tool']} ({c['status']}): {c['summary']}" for c in calls[-12:]) or "- Ninguna")
-                    + f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{clip(output, 6000)}"
+                    + f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{prompts.excerpt(output, 6000)}"
                     + (f"\n\nARCHIVOS ENTREGADOS\n{files}" if files else ""),
                 ),
             ]
@@ -874,11 +875,11 @@ class MissionService:
         return {**audit.model_dump(), "checks": checks, "summary": summary, "usable": not failed and bool(output), "reviewed": reviewed}
 
     @staticmethod
-    def _excerpt(workspace: Workspace, artifact: dict[str, Any]) -> str:
+    def _excerpt(workspace: Workspace, artifact: dict[str, Any], limit: int) -> str:
         path = next((f for f in workspace.files() if f.name == Path(artifact["path"]).name), None)
         if path is None or artifact["kind"] in ("gráfico", "archivo") or path.suffix in (".docx", ".xlsx", ".pdf", ".db", ".sqlite"):
             return f"[{artifact['title']}: {artifact['kind']}, {artifact['size']} bytes]"
-        return f"[{workspace.display(path)}]\n{clip(path.read_text(encoding='utf-8', errors='replace'), 3500)}"
+        return f"[{workspace.display(path)}]\n{prompts.excerpt(path.read_text(encoding='utf-8', errors='replace'), limit)}"
 
     async def _recover_task(
         self, run: dict[str, Any], task: dict[str, Any], audit: dict[str, Any], control: RunControl
@@ -965,6 +966,7 @@ class MissionService:
             text, audit = await self._synthesize(run, tasks, reservations, control)
         if reservations and audit:
             audit = {**audit, "approved": False, "issues": list(dict.fromkeys([*audit["issues"], *reservations]))}
+        text = SourceRegistry(run["options"].get("sources")).clean(text)
         if missing := self._missing(run, pending):
             text += "\n\n---\n\n**Sin hacer:**\n" + "\n".join(f"- {line}" for line in missing)
         if self._bare(run, done):
@@ -1027,7 +1029,7 @@ class MissionService:
                                 "system",
                                 prompts.AUDITOR + prompts.FINAL_AUDIT,
                             ),
-                            Message("user", f"{request}\n\nRESPUESTA FINAL PARA EL USUARIO\n{clip(text, 7000)}"),
+                            Message("user", f"{request}\n\nRESPUESTA FINAL PARA EL USUARIO\n{prompts.excerpt(text, 7000)}"),
                         ],
                         Audit,
                         run_id=run["id"],

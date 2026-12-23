@@ -39,6 +39,13 @@ Primera versión completa.
 - La portada tardaba a veces un segundo de más en mostrar sus datos la primera vez.
 - Con la memoria apagada, el modelo aún podía guardar o consultar recuerdos si se lo pedías. Ahora no puede, y te lo dice en vez de prometer que lo recordará.
 - Los avisos de macOS no saltaban cuando un trabajo se quedaba esperando tu permiso.
+- Un archivo o un informe largo se cortaba al llegar al máximo por respuesta, y el modelo lo daba por escrito. Por eso el ejemplo del encargo se quedaba sin informe. Ahora el corte se detecta y se repite con más espacio, y las respuestas largas continúan donde se quedaron.
+- El plan y el coordinador podían pasar un informe a un agente que no puede escribir archivos. Ahora solo a quien puede.
+- El Estratega y el Gestor no podían leer los archivos que dejaba el equipo. Ahora sí.
+- Al presentar el resultado, JARVIS podía decir que había corregido un archivo sin tocarlo. Ahora solo puede corregir su texto, y el programa añade la lista de lo que no se ha hecho.
+- El Auditor rechazaba documentos completos por «estar cortados»: le llegaba un extracto sin decirle que lo era. Ahora se le dice y ve bastante más.
+- Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
+- El Programador elegía bibliotecas que no están en el entorno aislado, como Flask, y lo descubría al ejecutar. Ahora se le avisa al escribir el archivo y se le dice con qué cuenta.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
 - Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
 - Si movías la carpeta del proyecto, `./jarvis setup` fallaba y JARVIS no arrancaba. Ahora se adapta sin repetir descargas.

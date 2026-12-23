@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import difflib
 import json
@@ -21,9 +22,11 @@ from ...core.redact import redact
 from ...core.util import clip
 from ...knowledge.parsers import extract
 from ..registry import Tool, ToolContext, ToolResult
+from ..sandbox import KIT
 from ..workspace import service_folder, write_file
 
 RICH = {".pdf", ".docx", ".pptx", ".xlsx", ".epub", ".rtf", ".doc", ".odt"}
+DEPENDENCIES = re.compile(r"requirements.*\.txt|pyproject\.toml|setup\.(?:py|cfg)|Pipfile|environment\.ya?ml")
 MAX_TEXT = 5 * 1024**2
 SEARCH_S = 20
 
@@ -225,6 +228,34 @@ def _mistakes(path: Path, content: str) -> str:
     return ""
 
 
+def _foreign(ctx: ToolContext, path: Path, content: str) -> str:
+    """Una biblioteca que no está se dice al escribir el archivo, no tres pasos después al ejecutarlo."""
+    if path.suffix != ".py" or "ImportError" in content or "ModuleNotFoundError" in content:
+        return ""
+    try:
+        with warnings.catch_warnings(action="ignore"):
+            nodes = list(ast.walk(ast.parse(content)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return ""
+    names = [a.name for n in nodes if isinstance(n, ast.Import) for a in n.names]
+    names += [n.module for n in nodes if isinstance(n, ast.ImportFrom) and n.module and not n.level]
+    files = ctx.workspace.files()
+    here = {f.stem for f in files} | {part for f in files for part in f.relative_to(ctx.workspace.root).parts[:-1]}
+    absent = [name for name in ctx.services.sandbox.absent(names) if name not in here]
+    if not absent:
+        return ""
+    # Si el proyecto del usuario ya cuenta con ella, es cosa suya: se usa aunque aquí no se pueda ejecutar.
+    others = [f for f in files if f != path and (f.suffix == ".py" or DEPENDENCIES.fullmatch(f.name))][:80]
+    own = "\n".join(f.read_text(encoding="utf-8", errors="replace")[:50_000] for f in others)
+    absent = [name for name in absent if not re.search(rf"(?im)^\s*(?:from\s+|import\s+|[\"'])?{re.escape(name)}\b", own)]
+    if not absent:
+        return ""
+    return (
+        f"\nATENCIÓN: usa {' y '.join(absent)}, que no está en el entorno aislado y no se puede instalar. "
+        f"Escríbelo de nuevo sin eso: tienes {KIT}"
+    )
+
+
 def edit_preview(ctx: ToolContext, args: EditArgs) -> dict[str, Any]:
     path = ctx.workspace.existing(args.path)
     before, after = _replaced(path, args)
@@ -248,7 +279,7 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
     artifact = save(ctx, path, args.content)
     lines = args.content.count("\n") + 1
     done = f"{'Actualizado' if existed else 'Creado'} {ctx.workspace.display(path)} ({lines} líneas)"
-    return ToolResult(done + _mistakes(path, args.content), {"artifact": artifact})
+    return ToolResult(done + (_mistakes(path, args.content) or _foreign(ctx, path, args.content)), {"artifact": artifact})
 
 
 async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:

@@ -6,6 +6,7 @@ Una herramienta es una función asíncrona con parámetros validados y un nivel 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -28,11 +29,37 @@ LEVEL_NAMES = {
 }
 
 
+_CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
+_CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
+_LISTED = re.compile(r"(?:^[ \t]*(?:[-*][ \t]+)?\[\d{1,2}\](?!\()[^\n]*(?:\n+|\Z)){2,}\Z", re.M)
+_LIST_TITLE = re.compile(
+    r"(?:\n+-{3,}[ \t]*)?\n+(?:#{1,6}[ \t]+|\*\*)(?:\d+[.)]?[ \t]+)?(?:referencias|fuentes|bibliograf[ií]a|citas|notas)\b[^\n]*\s*\Z", re.I
+)
+
+
+def without_phantoms(text: str, known: set[int]) -> str:
+    """Quita las citas a fuentes que no existen y, si cierra el texto, su lista: un modelo pequeño a veces las numera por costumbre."""
+
+    def keep(match: re.Match[str]) -> str:
+        return match[0] if known.issuperset(int(n) for n in match[1].split(",")) else ""
+
+    def real(match: re.Match[str]) -> str:
+        return "".join(line for line in match[0].splitlines(keepends=True) if (n := re.search(r"\[(\d+)\]", line)) and int(n[1]) in known)
+
+    listed = _LISTED.sub(real, text)
+    if listed != text:
+        text = _LIST_TITLE.sub("", listed.rstrip()) if not known else listed.rstrip()
+    return "".join(part if i % 2 else _CITE.sub(keep, part) for i, part in enumerate(_CODE.split(text)))
+
+
 class SourceRegistry:
     """Numera las fuentes consultadas en un turno para poder citarlas como [1], [2]…"""
 
     def __init__(self, items: list[dict[str, Any]] | None = None):
         self.items: list[dict[str, Any]] = items or []
+
+    def clean(self, text: str) -> str:
+        return without_phantoms(text, {item["n"] for item in self.items})
 
     def add(self, kind: str, ref: str, title: str, snippet: str, **extra: Any) -> int:
         for item in self.items:

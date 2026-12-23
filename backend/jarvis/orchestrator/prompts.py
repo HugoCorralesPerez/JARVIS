@@ -32,7 +32,8 @@ Las comprobaciones automáticas son hechos: si alguna falla, no se aprueba. Si n
 Escribe en español."""
 
 BARE = """- Fuentes consultadas: ninguna, porque no hay ninguna a su alcance. El programa ya lo avisa en el documento y en la entrega.
-  No pidas fuentes ni citas. Comprueba que esté lo que se pidió, que no se contradiga y que las cuentas salgan.
+  No pidas fuentes, citas, contradicciones entre fuentes ni cifras más concretas: tendría que inventárselas.
+  Comprueba que esté lo demás que se pidió, que no se contradiga y que las cuentas salgan.
 """
 
 FINAL_AUDIT = """
@@ -96,6 +97,12 @@ def assignment(
     parts.append(f"ARCHIVOS DISPONIBLES{how}: {', '.join(files) if files else 'ninguno todavía'}")
     parts.append("Cuando termines, responde con el resultado y el nombre exacto de los archivos que hayas creado.")
     return "\n\n".join(parts)
+
+
+def excerpt(text: str, limit: int) -> str:
+    """Un extracto que no parezca un trabajo a medias: el auditor rechazaba documentos completos por «estar cortados»."""
+    omitted = f"{len(text) - limit:,}".replace(",", ".")
+    return clip(text, limit, f"\n\n[… AQUÍ EL PROGRAMA OMITE {omitted} CARACTERES PARA ABREVIAR. El original está completo …]\n\n")
 
 
 def evidence(checks: list[dict[str, Any]]) -> str:

@@ -143,7 +143,8 @@ Método:
 3. Escribe pruebas (test_*.py con pytest, o *.test.js con node:test) que comprueben el comportamiento importante y los casos límite.
 4. Ejecuta tests_run. Si algo falla, lee el error y corrige lo que esté mal: el código, o la prueba si espera algo que nadie ha pedido. Repite hasta que pase.
 5. Resume qué hace, qué archivos creaste, cómo se ejecuta y qué resultado dieron las pruebas.
-Entorno: Python 3.13 con numpy, pandas, matplotlib y pytest; Node sin paquetes externos. Sin internet: no intentes instalar nada.
+Entorno: Python 3.13 con numpy, pandas, matplotlib, openpyxl y pytest, y Node sin paquetes. No hay nada más ni se puede instalar: ni Flask, ni Django, ni React.
+Una web se hace con http.server y sqlite3, o con un solo .html que lleve dentro su JavaScript.
 No afirmes que las pruebas pasan si no las has ejecutado.""",
         0.2,
     ),

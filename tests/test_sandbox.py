@@ -161,6 +161,31 @@ async def test_las_pruebas_dicen_si_pasan_o_no(ready):
     assert "TODAS LAS PRUEBAS PASAN" in good.text[:160]
 
 
+async def test_una_biblioteca_que_no_esta_se_dice_al_escribir_y_al_ejecutar(ready):
+    """El modelo eligió Flask para el prototipo y se enteró de que no estaba tres pasos después, sin saber con qué contaba."""
+    ctx = context(ready, run_id=run_row(ready))
+
+    async def write(path: str, content: str) -> str:
+        return (await ready.executor.execute(call("files_write", path=path, content=content), ctx)).text
+
+    said = await write("web.py", "import json\nfrom flask import Flask\nimport numpy as np\n\napp = Flask(__name__)\n")
+    assert "usa flask, que no está en el entorno aislado" in said and "http.server" in said
+    assert "ATENCIÓN" not in await write("suma.py", "import sqlite3\nimport openpyxl.styles\nfrom matplotlib import pyplot\n")
+    assert "ATENCIÓN" not in await write("test_suma.py", "import pytest\nimport suma\n"), "un archivo propio no es una biblioteca"
+    assert "ATENCIÓN" not in await write("opcional.py", "try:\n    import rich\nexcept ImportError:\n    rich = None\n")
+    ran = await ready.executor.execute(call("script_run", path="web.py"), ctx)
+    assert "flask no está en el entorno aislado y no se puede instalar" in ran.text
+    assert "node:http" in (await python(ready, "raise SystemExit(\"Cannot find module 'express'\")"))
+    assert "no se puede instalar" not in await python(ready, "import json.no_existe"), "json sí está: el fallo es otro"
+
+
+async def test_si_tu_proyecto_ya_usa_esa_biblioteca_se_respeta(ready):
+    ctx = context(ready, run_id=run_row(ready))
+    (ctx.workspace.root / "requirements.txt").write_text("Flask>=3\n")
+    done = await ready.executor.execute(call("files_write", path="rutas.py", content="from flask import Blueprint\n"), ctx)
+    assert "ATENCIÓN" not in done.text
+
+
 async def test_cancelar_mata_el_proceso(ready):
     job = asyncio.create_task(python(ready, "import time\ntime.sleep(60)", timeout_s=100))
     await asyncio.sleep(1)

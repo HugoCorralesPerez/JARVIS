@@ -14,7 +14,9 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +32,8 @@ MAX_OUTPUT = 200_000
 MAX_MEMORY = 2 * 1024**3
 MAX_PROCESSES = 48
 SPARE_PROCESSES = 150  # tope que impone el propio sistema mientras el vigilante reacciona
+
+KIT = "la biblioteca estándar (para una web, http.server y sqlite3), numpy, pandas, matplotlib, openpyxl y pytest"
 
 _COREUTILS = ("ls", "cat", "head", "tail", "wc", "grep", "find", "sort", "uniq", "diff", "cut", "stat", "du")
 _GIT_READ = {"status", "diff", "log", "show", "blame", "ls-files", "shortlog", "rev-parse", "grep", "describe"}
@@ -102,6 +106,14 @@ class Sandbox:
         self.python = config.sandbox_env / "bin" / "python"
         node = shutil.which("node")
         self.node = Path(node).resolve() if node else None
+
+    def absent(self, modules: Iterable[str]) -> list[str]:
+        """Los módulos que ni trae Python ni están en el entorno aislado."""
+        folder = next((self.python.parent.parent / "lib").glob("python*/site-packages"), None)
+        if folder is None:
+            return []
+        there = {p.name.split(".")[0] for p in folder.iterdir()} | sys.stdlib_module_names
+        return sorted({m.split(".")[0] for m in modules} - there)
 
     def status(self) -> dict[str, object]:
         problems = []

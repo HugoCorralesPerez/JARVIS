@@ -101,7 +101,7 @@ async def data_chart(ctx: ToolContext, args: ChartArgs) -> ToolResult:
 
 def _text(ctx: ToolContext, args: DocumentArgs) -> str:
     """Lo que se guarda. Si se investigó sin fuentes, el documento lo dice, se acuerde el modelo o no."""
-    markdown = args.markdown.strip()
+    markdown = ctx.sources.clean(args.markdown.strip())
     if NO_SOURCES in markdown or not ctx.unsourced():
         return markdown
     why = "" if ctx.services.settings.integrations.web else " Internet está apagado y no se ha usado ningún documento tuyo."

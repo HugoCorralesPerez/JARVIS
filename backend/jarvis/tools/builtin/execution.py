@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from pydantic import BaseModel, Field
 from ...core.errors import Invalid
 from ...core.util import clip
 from ..registry import Tool, ToolContext, ToolResult
-from ..sandbox import SandboxResult
+from ..sandbox import KIT, SandboxResult
 from ..workspace import service_folder, write_file
 
 
@@ -56,8 +57,22 @@ async def _launch(ctx: ToolContext, argv: list[str], timeout_s: float) -> tuple[
     return result, created
 
 
-def _outcome(result: SandboxResult, created: list[dict[str, Any]], heading: str = "") -> ToolResult:
-    text = (heading + "\n" if heading else "") + result.report()
+_NOT_FOUND = re.compile(r"No module named '([A-Za-z_]\w*)|Cannot find (?:module|package) '((?:@[\w.-]+/)?[A-Za-z_][\w.-]*)'")
+
+
+def _absent(ctx: ToolContext, result: SandboxResult) -> str:
+    """Falta una biblioteca: se le dice con qué cuenta, porque instalarla no es posible."""
+    found = [m.groups() for m in _NOT_FOUND.finditer(result.stdout + result.stderr)]
+    here = {f.stem for f in ctx.workspace.files()} | {p.name for p in ctx.workspace.root.iterdir() if p.is_dir()}
+    if python := [m for m in ctx.services.sandbox.absent(p for p, _ in found if p) if m not in here]:
+        return f"\n\n{' y '.join(python)} no está en el entorno aislado y no se puede instalar. Reescribe tu código sin eso: tienes {KIT}."
+    if packages := sorted({n for _, n in found if n}):
+        return f"\n\n{' y '.join(packages)} no está en el entorno aislado y no se puede instalar. Reescribe tu código solo con los módulos de Node (node:http, node:fs, node:test)."
+    return ""
+
+
+def _outcome(ctx: ToolContext, result: SandboxResult, created: list[dict[str, Any]], heading: str = "") -> ToolResult:
+    text = (heading + "\n" if heading else "") + result.report() + ("" if result.ok else _absent(ctx, result))
     if created:
         text += "\nArchivos creados o modificados: " + ", ".join(Path(a["path"]).name for a in created[:20])
     return ToolResult(
@@ -72,7 +87,7 @@ async def code_run(ctx: ToolContext, args: CodeArgs) -> ToolResult:
         result, created = await _launch(ctx, [str(ctx.services.sandbox.python), str(script)], args.timeout_s)
     finally:
         script.unlink(missing_ok=True)
-    return _outcome(result, created)
+    return _outcome(ctx, result, created)
 
 
 async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:
@@ -83,11 +98,11 @@ async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:
         argv = [str(ctx.services.sandbox.node), str(path), *args.args]
     else:
         raise Invalid("Solo se ejecutan scripts de Python (.py) y JavaScript (.js)")
-    return _outcome(*await _launch(ctx, argv, args.timeout_s))
+    return _outcome(ctx, *await _launch(ctx, argv, args.timeout_s))
 
 
 async def shell_run(ctx: ToolContext, args: ShellArgs) -> ToolResult:
-    return _outcome(*await _launch(ctx, ctx.services.sandbox.parse(args.command), 60))
+    return _outcome(ctx, *await _launch(ctx, ctx.services.sandbox.parse(args.command), 60))
 
 
 async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
@@ -102,7 +117,7 @@ async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
     else:
         raise Invalid("No hay pruebas: crea archivos test_*.py (pytest) o *.test.js (Node)")
     result, created = await _launch(ctx, argv, 120)
-    outcome = _outcome(result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
+    outcome = _outcome(ctx, result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
     if not result.ok:  # un modelo pequeño ve que la prueba está mal y, aun así, la deja fallando
         outcome.text += (
             "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "

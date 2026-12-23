@@ -122,8 +122,8 @@ async def knowledge_search(ctx: ToolContext, args: KnowledgeSearchArgs) -> ToolR
         text = "Los documentos no contienen nada relevante sobre eso. Dilo así: no lo inventes"
         if "web_search" not in ctx.tools and ctx.unsourced():
             text += (
-                ". Tampoco hay internet: escribe solo lo que sepas con seguridad, sin cifras ni límites exactos, "
-                "y di que es conocimiento general sin verificar"
+                ". Tampoco hay internet: escribe solo lo que sepas con seguridad, sin cifras ni límites exactos y sin citas [1], "
+                "porque no hay ninguna fuente que citar. Di que es conocimiento general sin verificar"
             )
         return ToolResult(text, {"results": 0})
     return ToolResult(

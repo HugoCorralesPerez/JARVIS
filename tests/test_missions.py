@@ -55,7 +55,7 @@ async def test_una_investigacion_sin_fuentes_lo_dice_aunque_el_modelo_lo_calle(j
     """El ejemplo del propio encargo («investiga las mejores tecnologías…») con internet apagado: todo salía de la cabeza del modelo."""
     model.wants(PLAN_FIELD, plan(step("Comparar", "researcher", deliverable="comparativa.md"), step("Programar", "coder", 1)))
     model.on("Eres el Investigador", call("knowledge_search", query="bases de datos"),
-             call("document_create", path="comparativa.md", title="Comparativa", markdown="# Comparativa\n\nLa A aguanta 50.000 registros."),
+             call("document_create", path="comparativa.md", title="Comparativa", markdown="# Comparativa\n\nLa A aguanta 50.000 registros [1].\n\n## Referencias\n\n[1] Experiencia.\n[2] Tendencias."),
              call("files_read", path="comparativa.md"), "La mejor es la A.")
     model.on("Eres el Programador", "Hecho con la A, como pedía la comparativa.")
     model.on("Eres JARVIS. Tu equipo ha terminado", "La mejor es la A.")
@@ -178,6 +178,16 @@ async def test_si_falta_el_archivo_prometido_se_pide_sin_gastar_una_auditoria(ja
     order = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
     assert order == "No has creado informe.md. Créalo ahora con document_create y pon dentro el contenido completo"
     assert sum(bool(r.schema) and AUDIT_FIELD in r.schema["properties"] for r in model.requests) == 1, "la primera vez no hay nada que auditar"
+
+
+async def test_al_auditor_se_le_dice_que_un_extracto_es_un_extracto(jarvis, model):
+    """Rechazaba informes completos porque los veía «cortados abruptamente»: el corte era nuestro."""
+    long = "# Informe\n\n" + "\n\n".join(f"Párrafo {n}. " + "texto " * 60 for n in range(120))
+    model.wants(PLAN_FIELD, plan(step("Redactar", "strategist", deliverable="informe.md")))
+    model.on("Eres el Estratega", call("document_create", path="informe.md", title="Informe", markdown=long), "Está en informe.md.")
+    await finish(jarvis, jarvis.missions.create("Redacta un informe")["id"])
+    seen = next(r.messages[-1].content for r in model.requests if r.schema and AUDIT_FIELD in r.schema["properties"])
+    assert "AQUÍ EL PROGRAMA OMITE" in seen and "El original está completo" in seen and 24_000 < len(seen) < 27_000
 
 
 async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, model):

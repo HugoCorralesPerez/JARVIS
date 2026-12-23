@@ -43,20 +43,7 @@ Strings = list[str]
 Anything = list[Any]
 
 
-_CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
-_CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
-
-
 _UNDECIDED = re.compile(r"(?i)(?:^|,)[ \t]*(?:se[ñn]or[ \t]+)?\w{0,9}[ \t]*$")  # aún podría acabar en «, JARVIS»
-
-
-def without_phantoms(text: str, known: set[int]) -> str:
-    """Quita las citas a fuentes que no existen: un modelo pequeño a veces numera por costumbre."""
-
-    def keep(match: re.Match[str]) -> str:
-        return match[0] if known.issuperset(int(n) for n in match[1].split(",")) else ""
-
-    return "".join(part if i % 2 else _CITE.sub(keep, part) for i, part in enumerate(_CODE.split(text)))
 
 
 class ChatService:
@@ -419,7 +406,7 @@ class ChatService:
         finally:
             self._controls.pop(run_id, None)
             self._jobs.pop(run_id, None)
-        text = without_phantoms(without_name(text), {s["n"] for s in sources.items})
+        text = sources.clean(without_name(text))
         used = {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text) for n in group.split(",")}
         meta["sources"] = [s for s in sources.items if s["n"] in used]
         if error_text:

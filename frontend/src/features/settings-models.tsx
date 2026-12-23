@@ -166,7 +166,7 @@ function General({ s, chat }: { s: Settings; chat: string[] }) {
       <Setting title="Creatividad" hint="Baja para datos y código; alta para ideas y textos.">
         <Num label="Creatividad" value={d.temperature!} min={0} max={2} step={0.1} onSave={(temperature) => set({ temperature })} />
       </Setting>
-      <Setting title="Longitud máxima de una respuesta">
+      <Setting title="Longitud máxima de una respuesta" hint="Una respuesta más larga sigue donde se quedó. Con más, cabe un archivo más grande de una vez.">
         <Num label="Tokens por respuesta" unit="tokens" value={d.max_tokens!} min={128} max={16384} step={128} onSave={(max_tokens) => set({ max_tokens })} />
       </Setting>
       <Setting title="Razonar antes de responder" hint="Acierta más en problemas difíciles, pero cada respuesta puede tardar varias veces más.">
