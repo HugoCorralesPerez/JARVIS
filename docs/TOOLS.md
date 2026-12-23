@@ -54,7 +54,7 @@ Lo único que un agente puede hacer es usar estas herramientas. Cada una valida 
 | **Ejecutar código Python** `code_run` | Ejecuta un programa de Python en un entorno aislado sin red y devuelve su salida. | `code`*: texto; `timeout_s`: entero 5–300 | Programador, Analista |
 | **Ejecutar script** `script_run` | Ejecuta un script .py o .js que ya existe en el espacio de trabajo. | `path`*: texto; `args`: lista de texto; `timeout_s`: entero 5–300 | Programador |
 | **Ejecutar comando** `shell_run` | Ejecuta un comando de la lista permitida en el entorno aislado. | `command`*: texto ≤ 1000 | Programador |
-| **Ejecutar pruebas** `tests_run` | Ejecuta las pruebas automáticas (pytest o node --test) del espacio de trabajo. | `path`: texto | Programador, Auditor |
+| **Ejecutar pruebas** `tests_run` | Ejecuta las pruebas automáticas (pytest o node --test) del espacio de trabajo. Si hay una web hecha con http.server, comprueba que contesta. | `path`: texto | Programador, Auditor |
 
 ## Nivel 4: acción externa
 

@@ -212,7 +212,7 @@ TOOLS = [
     Tool(
         "tests_run",
         "Ejecutar pruebas",
-        "Ejecuta las pruebas automáticas (pytest o node --test) del espacio de trabajo.",
+        "Ejecuta las pruebas automáticas (pytest o node --test) del espacio de trabajo. Si hay una web hecha con http.server, comprueba que contesta.",
         3,
         TestArgs,
         tests_run,

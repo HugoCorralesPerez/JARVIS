@@ -282,6 +282,45 @@ async def test_una_web_se_prueba_sin_red(ready):
     assert tests.text.startswith("TODAS LAS PRUEBAS PASAN"), tests.text
 
 
+BROKEN_WEB = SERVER.replace("    def do_GET(self):\n        self._answer(200, tareas)", """    def do_GET(self):
+        if self.path == "/api/tareas/<int:id>":
+            return self._answer(200, {})
+        self._answer(200, tareas)
+
+    def log_message(self, format, *args):
+        print(self.log_address)""")
+
+
+@pytest.mark.parametrize(
+    ("web", "said"),
+    [
+        (SERVER, "TODAS LAS PRUEBAS PASAN: 2"),
+        (SERVER.replace("self._answer(200, tareas)", "self._answer(500, {'error': 'sin tabla'})"), "contesta con el error 500: {\"error\": \"sin tabla\"}"),
+        (SERVER.replace("self._answer(200, tareas)", "self._answer(200, self.server.tareas)"), "TODAS LAS PRUEBAS PASAN: 2"),
+        (SERVER.replace('if __name__ == "__main__":', "if True:"), "TODAS LAS PRUEBAS PASAN: 1"),
+        (SERVER.replace("import json\n", "import json\nimport no_existe\n"), "no se puede ni abrir: ModuleNotFoundError"),
+    ],
+)
+async def test_al_pasar_las_pruebas_tambien_se_pide_la_web(ready, web, said):
+    ctx = context(ready, run_id=run_row(ready))
+    for path, content in {"web.py": web, "test_nada.py": "def test_nada():\n    assert True\n"}.items():
+        await ready.executor.execute(call("files_write", path=path, content=content), ctx)
+    text = (await ready.executor.execute(call("tests_run"), ctx)).text
+    assert said in text, text
+
+
+async def test_una_web_rota_no_se_esconde_tras_pruebas_que_pasan(ready):
+    """Pasó de verdad: ocho pruebas en verde, todas sobre la base de datos, y la web fallaba en cualquier petición."""
+    ctx = context(ready, run_id=run_row(ready))
+    for path, content in {"web.py": BROKEN_WEB, "test_web.py": "from web import tareas\n\n\ndef test_vacia():\n    assert tareas == []\n"}.items():
+        await ready.executor.execute(call("files_write", path=path, content=content), ctx)
+    text = (await ready.executor.execute(call("tests_run"), ctx)).text
+    assert text.startswith("HAY PRUEBAS QUE FALLAN: 1 de 2")
+    assert "«/api/tareas/<int:id>» no se cumple nunca" in text and "object has no attribute 'log_address' (línea" in text, "todos los fallos a la vez"
+    one = (await ready.executor.execute(call("shell_run", command="pytest test_web.py::test_vacia"), ctx)).text
+    assert one.startswith("TODAS LAS PRUEBAS PASAN: 1"), "si se pide una prueba concreta, solo esa"
+
+
 async def test_si_tu_proyecto_ya_usa_esa_biblioteca_se_respeta(ready):
     ctx = context(ready, run_id=run_row(ready))
     (ctx.workspace.root / "requirements.txt").write_text("Flask>=3\n")

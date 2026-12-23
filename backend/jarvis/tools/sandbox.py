@@ -208,6 +208,7 @@ class Sandbox:
             "PYTHONNOUSERSITE": "1",
             "PYTHONUTF8": "1",
             "PYTHONPATH": str(KIT_FOLDER),
+            "PYTEST_ADDOPTS": "-p comprobar_web --disable-warnings",
             "MPLBACKEND": "Agg",
             "MPLCONFIGDIR": str(scratch / "mpl"),
             "GIT_CONFIG_GLOBAL": "/dev/null",
