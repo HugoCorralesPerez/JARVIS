@@ -124,6 +124,7 @@ Después borra la carpeta. No queda nada en otro sitio.
 | La descarga va muy lenta | Acércate al router o usa la red de 5 GHz. Lo descargado no se pierde |
 | «El puerto 8420 lo usa otro programa» | Cambia `JARVIS_PORT` en `.env` |
 | Todo va lento o el Mac se atasca | Settings → Modelos: usa el modelo pequeño también para los agentes que tengan el grande, o baja el contexto |
+| Escribe mucho más despacio que otros días | Mira la batería. Cuando está casi agotada, macOS frena el chip y el modelo va a un tercio de su velocidad. Enchufa el Mac |
 | La primera respuesta tarda más | El modelo se está cargando. Se queda en memoria 10 minutos (configurable) |
 | «La sesión no es válida» | Recarga la página |
 | «La carpeta se ha movido desde que se instaló» | `./jarvis setup` ([más arriba](#mover-la-carpeta)) |
