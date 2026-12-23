@@ -121,12 +121,43 @@ def _joined(tasks: list[MissionTask]) -> list[MissionTask]:
     return tasks
 
 
-def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), goal: str = "") -> type[MissionPlan]:
+FIGURES = re.compile(r"(?i)gr[aá]fic|estad[ií]stic|m[eé]tric|\bdatos\b|\bcifras\b")
+CHART = re.compile(r"\.(?:svg|png)\b")
+STRATEGY = re.compile(r"(?i)\b(?:plan|estrateg|riesg|prior|deci[sd]|recom|ruta|viab|negoci|mercad|cost|presup|lanza)")
+
+
+def _uncalled(tasks: list[MissionTask], goal: str, data: bool) -> list[str]:
+    """Lo que el plan añade por su cuenta. Alarga el trabajo y, si hacen falta cifras que nadie tiene, acaban inventadas."""
+    if ABOUT_DATA.search(goal):
+        return []
+    found = []
+    for number, t in enumerate(tasks, 1):
+        name, text = f"La tarea {number} ({t.title})", f"{t.title} {t.instructions} {t.deliverable}"
+        before = [tasks[d - 1] for d in t.depends_on]
+        given = any(DATA.search(b.deliverable) for b in before)
+        if any(b.agent == "coder" for b in before) and not given and t.agent != "coder" and MEASURING.search(text):
+            found.append(
+                f"{name} pide medir el programa. Nadie lo ha pedido, no hay datos y habría que inventarlos: quien programa ya prueba lo que hace. "
+                "Quita esas mediciones, y la tarea entera si solo consiste en eso."
+            )
+        elif (
+            t.agent == "analyst"
+            and not data
+            and not given
+            and (FIGURES.search(text) or DATA.search(t.deliverable) or CHART.search(t.deliverable))
+        ):
+            found.append(f"{name} necesita datos y no hay ninguno: habría que inventarlos. Quítala.")
+        elif t.agent == "strategist" and number < len(tasks) and not STRATEGY.search(goal):
+            found.append(f"{name} no la ha pedido nadie. Quítala.")
+    return found
+
+
+def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), goal: str = "", data: bool = False) -> type[MissionPlan]:
     """El mismo plan, pero solo admite agentes que existen y pueden hacerlo, y tiene que entregar los archivos que se pidieron por su nombre.
 
     `agents`: cada agente con las herramientas que puede usar ahora mismo. `goal`: el objetivo, para no añadirle mediciones que nadie pidió.
     """
-    told: list[int] = []
+    told: list[str] = []
     choice = Literal[tuple(agents)]  # type: ignore[valid-type]
     task = create_model("MissionTask", __base__=MissionTask, agent=(choice, Field(description="Identificador del agente que la hace")))  # type: ignore[arg-type]
 
@@ -144,16 +175,9 @@ def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), g
                     able = [a for a, tools in agents.items() if writes(name, tools)]
                     if able and t.agent not in able:
                         raise ValueError(f"«{t.agent}» no puede crear archivos: {name} se lo tienes que encargar a {' o '.join(able)}")
-            if goal and not told and not ABOUT_DATA.search(goal):
-                for number, t in enumerate(self.tasks, 1):
-                    before = [self.tasks[d - 1] for d in t.depends_on]
-                    programs = [b for b in before if b.agent == "coder" and not DATA.search(b.deliverable)]
-                    if programs and t.agent != "coder" and MEASURING.search(f"{t.title} {t.instructions} {t.deliverable}"):
-                        told.append(number)  # se le dice una vez: si insiste, vale más ese plan que ninguno
-                        raise ValueError(
-                            f"La tarea {number} ({t.title}) pide medir el programa. Nadie lo ha pedido, no hay datos y habría que inventarlos: "
-                            "quien programa ya prueba lo que hace. Quita esas mediciones, y la tarea entera si solo consiste en eso"
-                        )
+            if goal and not told and (extra := _uncalled(self.tasks, goal, data)):
+                told.extend(extra)  # se le dice una vez: si insiste, vale más ese plan que ninguno
+                raise ValueError(" ".join(extra))
             return self
 
     return create_model("MissionPlan", __base__=Plan, tasks=(list[task], Field(min_length=1, max_length=8)))  # type: ignore[valid-type]

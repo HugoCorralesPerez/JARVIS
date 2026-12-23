@@ -49,6 +49,7 @@ Primera versión completa.
 - Un agente podía adelantarse y hacer también la tarea del siguiente. Ahora sabe de qué se encargan los demás.
 - La misión de ejemplo no cabía en los límites de fábrica y se quedaba en pausa antes del informe. Ahora caben 120 llamadas y un millón de tokens.
 - El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
+- El plan añadía por su cuenta tareas que nadie había pedido, como un análisis de riesgos. Ahora se le devuelve para que las quite.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.
 - Las pruebas del Programador se estorbaban al usar todas la misma base de datos, y lo que dejaba una ronda rompía la siguiente: podía pasar diez minutos arreglándolas. Ahora cada ronda corre en una copia limpia y recibe escrito cómo empezar cada prueba con sus propios datos.

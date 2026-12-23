@@ -14,6 +14,7 @@ Equipo:
 
 Reglas:
 - El mínimo de tareas que resuelva bien el objetivo: entre 1 y 6. Si un solo agente puede con todo, una sola tarea.
+- Solo lo que el objetivo pide. No añadas estrategias, riesgos, estadísticas ni planes que nadie ha pedido.
 - Cada tarea produce algo comprobable. Si es un archivo, di su nombre exacto (informe.md, analisis.md, app.py…).
 - El agente no ve el objetivo original: escribe en «instructions» todo lo que necesita saber.
 - «depends_on» lista los números de todas las tareas anteriores cuyo resultado hace falta. La tarea final reúne las demás.

@@ -479,6 +479,36 @@ def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
     assert plan_shape(team, goal=goal).model_validate(draft), "si el programa entrega datos, se pueden analizar"
 
 
+def test_un_plan_no_anade_tareas_que_nadie_ha_pedido():
+    """En el ejemplo del encargo salían gráficos de unos datos que no existen y un plan de riesgos: dos tareas de cinco."""
+    from jarvis.orchestrator.plan import plan_shape
+
+    team = {"researcher": ["document_create"], "coder": ["files_write"], "analyst": ["code_run", "document_create"], "strategist": ["document_create"]}
+    figures = {**step("Análisis de datos", "analyst", 1, deliverable="tecnologias.csv"), "instructions": "Saca estadísticas y gráficos de la tarea 1"}
+    draft = plan(step("Investigar", "researcher", deliverable="tecnologias.md"), step("Programar", "coder", 1, deliverable="app.py"), figures,
+                 step("Planificar los riesgos", "strategist", 1, 2, deliverable="riesgos.md"), step("Informar", "strategist", 1, 2, 3, 4, deliverable="informe.md"))
+    goal = "Investiga tecnologías para una aplicación, desarrolla un prototipo, pruébalo y prepara un informe"
+    shape = plan_shape(team, goal=goal)
+    with pytest.raises(ValueError, match="La tarea 3 .* necesita datos y no hay ninguno.*La tarea 4 .* no la ha pedido nadie") as said:
+        shape.model_validate(draft)
+    assert "tarea 5" not in str(said.value), "el informe sí se ha pedido"
+    assert shape.model_validate(draft), "se dice una vez: si insiste, vale más ese plan que ninguno"
+    assert plan_shape(team, goal=f"{goal}, con un plan de lanzamiento y sus riesgos", data=True).model_validate(draft)
+
+
+async def test_con_datos_a_mano_el_analista_entra_en_el_plan(jarvis, model):
+    figures = {**step("Resumir ventas", "analyst"), "instructions": "Saca las cifras y un gráfico"}
+    model.wants(PLAN_FIELD, plan(figures), plan(step("Buscar", "researcher")))
+    model.on("Eres el Investigador", "Hecho, sin más.")
+    model.on("Eres el Analista", "Hecho, sin más.")
+    first = await finish(jarvis, jarvis.missions.create("Prepara un resumen de la tienda")["id"])
+    assert [t["agent_id"] for t in jarvis.missions.tasks(first["id"])] == ["researcher"], "no hay nada que analizar"
+    jarvis.knowledge.add("ventas.csv", b"mes,importe\nenero,10\n")
+    model.wants(PLAN_FIELD, plan(figures), plan(step("Buscar", "researcher")))
+    second = await finish(jarvis, jarvis.missions.create("Prepara un resumen de la tienda")["id"])
+    assert [t["agent_id"] for t in jarvis.missions.tasks(second["id"])] == ["analyst"]
+
+
 async def test_plan_ilegible_no_bloquea_el_objetivo(jarvis, model):
     model.wants(PLAN_FIELD, "esto no es json")
     model.on("Eres el Programador", "El script está explicado paso a paso en esta respuesta.")

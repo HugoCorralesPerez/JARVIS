@@ -25,6 +25,7 @@ from ..tools.workspace import Workspace
 from . import prompts
 from .plan import (
     ANSWER,
+    DATA,
     TESTS,
     Audit,
     MissionPlan,
@@ -523,7 +524,9 @@ class MissionService:
             request.append(f"EL USUARIO RECHAZÓ EL PLAN ANTERIOR Y PIDE\n{feedback}\n\nPLAN ANTERIOR\n{dumps(run['plan'])[:3000]}")
         messages = [Message("system", prompts.PLANNER.format(team=prompts.team(agents, offered))), Message("user", "\n\n".join(request))]
         try:
-            shape = plan_shape(offered, wanted, run["goal"])
+            # Con internet se pueden reunir cifras de verdad; sin él, solo valen los archivos de datos que ya haya.
+            data = self._s.settings.integrations.web or any(DATA.search(name) for name in [*files, *(d["filename"] for d in documents)])
+            shape = plan_shape(offered, wanted, run["goal"], data)
             plan = MissionPlan.model_validate(
                 (
                     await control.guard(
