@@ -42,7 +42,7 @@ test('una misión completa: plan, cambios, permiso, archivo y auditoría', async
 test('si hay que investigar con internet apagado, lo dice antes de aprobar', async ({ page }) => {
   const id = await launch(page, 'Investiga qué plataforma conviene')
   const card = page.getByRole('article', { name: /^Permiso:/ })
-  await expect(card).toContainText('Internet está apagado: Investigador solo podrá usar tus documentos')
+  await expect(card).toContainText('Internet está apagado: la investigación solo contará con tus documentos')
   await card.getByRole('link', { name: 'actívalo' }).click()
   await page.getByRole('switch', { name: 'Permitir consultas a internet' }).click()
   await expect(said(page, 'Internet permitido')).toBeVisible()

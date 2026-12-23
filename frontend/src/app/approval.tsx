@@ -26,13 +26,13 @@ export function Diff({ text }: { text: string }) {
 function Offline({ plan }: { plan: Plan }) {
   const { data: agents } = useAgents()
   const { data: settings } = useSettings()
-  const who = agents?.find((a) => a.tools.includes('web_search') && plan.tasks.some((t) => t.agent === a.id))
-  if (!who || !settings || settings.integrations.web) return null
+  const searching = agents?.some((a) => a.tools.includes('web_search') && plan.tasks.some((t) => t.agent === a.id))
+  if (!searching || !settings || settings.integrations.web) return null
   return (
     <p className="row small" style={{ alignItems: 'flex-start' }}>
       <GlobeOff size={16} style={{ marginTop: 2, color: 'var(--warm)' }} />
       <span>
-        Internet está apagado: {who.name} solo podrá usar tus documentos y lo que ya sabe el modelo. Si quieres que busque fuera,{' '}
+        Internet está apagado: la investigación solo contará con tus documentos y con lo que ya sabe el modelo. Si quieres que busque fuera,{' '}
         <Link to="/settings?section=integrations" className="link">
           actívalo
         </Link>{' '}
