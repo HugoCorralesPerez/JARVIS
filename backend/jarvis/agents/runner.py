@@ -151,8 +151,12 @@ class AgentRunner:
         on_tools: Callable[[str], None] | None = None,
         priority: int = NORMAL,
         max_steps: int | None = None,
+        settle: Callable[[str], ToolCall | None] | None = None,
     ) -> AgentResult:
-        """Trabaja hasta entregar. Con `state` continúa una ejecución anterior; `messages` añade indicaciones nuevas."""
+        """Trabaja hasta entregar. Con `state` continúa una ejecución anterior; `messages` añade indicaciones nuevas.
+
+        `settle` mira la respuesta final y devuelve la llamada que le falta, si el agente ha escrito ahí lo que debía guardar.
+        """
         transcript, steps, resumed = list(messages or []), 0, False
         pending: list[ToolCall] = []
         calls: list[dict[str, Any]] = []
@@ -262,6 +266,14 @@ class AgentRunner:
                 if not text and not nudged:
                     nudged = True
                     transcript.append(Message("user", "No has escrito nada. Da ahora tu respuesta final."))
+                    continue
+                if settle and not completion.truncated and (missing := settle(text)):
+                    settle, pending = None, [missing]  # una sola vez, y con los mismos permisos que si la hubiera pedido él
+                    transcript.append(Message("assistant", "", tool_calls=pending))
+                    self.step(
+                        ctx, "decision", f"Lo ha escrito en su respuesta: se guarda en {missing.arguments.get('path')}", {"text": text}
+                    )
+                    persist()
                     continue
                 transcript.append(Message("assistant", text))
                 persist()

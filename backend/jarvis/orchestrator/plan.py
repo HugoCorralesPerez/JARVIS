@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-from ..core.util import all_required, clip
+from ..core.util import all_required, clip, plain
 from ..tools.python import unknown_names
 from ..tools.registry import MADE_UP
 
@@ -31,6 +31,10 @@ SOURCE = re.compile(
 TESTS, ANSWER = "Pruebas automáticas", "Hay respuesta"
 SIMULATED = re.compile(r"(?i)\b(?:simulad|simulaci|aleatori|al azar|fictici|inventad|de ejemplo|de muestra|de prueba)")
 CLAIM = r"\b(?:(?:cread|guardad|generad|exportad|añadid|redactad)[oa]s?|escrit[oa]s?|creé|guardé|generé|exporté|escribí)\b"
+SECTION = re.compile(r"(?m)^(?:#{1,4}[ \t]+(\S.*?)|\*\*([^*\n]+)\*\*:?)[ \t]*$")
+# Un texto que habla de guardar un archivo es un mensaje sobre el documento, no el documento.
+ABOUT_FILE = re.compile(r"(?i)\b(?:cre|guard|gener|redact|entreg|escri|adjunt)\w*\b[^.\n]{0,60}\b(?:archivo|fichero|documento|informe)\b")
+OFFER = re.compile(r"\n+[^\n]*¿(?:quieres|deseas|necesitas|prefieres|te gustaría)\b[^\n]*\?\W*$", re.I)
 
 
 class MissionTask(BaseModel):
@@ -99,6 +103,26 @@ MAKERS = {
     ".png": ("code_run",),
     ".xlsx": ("code_run",),
 }
+
+
+def as_document(text: str, name: str) -> tuple[str, str] | None:
+    """Título y texto de un documento escrito entero en la respuesta en lugar de en su archivo.
+
+    Un modelo pequeño lo hace a menudo, y pedirle que lo repita cuesta lo mismo que la primera vez. Ante la duda no se da por
+    documento: un resumen, un aviso o algo a medias no pueden acabar guardados como si fueran el trabajo.
+    """
+    sections = list(SECTION.finditer(text))
+    if len(sections) < 3:
+        return None
+    lead, body = text[: sections[0].start()].strip(), text[sections[0].end() :].strip()
+    if re.search(CLAIM, lead, re.I) or ABOUT_FILE.search(body) or Path(name).name in body or len(body) < 800:
+        return None
+    title = plain(sections[0][1] or sections[0][2]).strip(" :")
+    if len(lead) > 600:  # no es un saludo: el documento empieza ahí
+        title, body = "", text
+    elif FILE.fullmatch(title):
+        title = ""
+    return title, OFFER.sub("", body)
 
 
 def writes(name: str, tools: Iterable[str]) -> str:

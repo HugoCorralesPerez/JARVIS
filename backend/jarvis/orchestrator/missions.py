@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import asdict
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +19,7 @@ from ..agents.control import Limits, RunControl, Usage
 from ..agents.runner import without_name
 from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFound, RunCancelled, RunPaused, Unavailable
 from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, plain
-from ..llm.base import Message
+from ..llm.base import Message, ToolCall
 from ..tools.approvals import fingerprint
 from ..tools.javascript import broken
 from ..tools.registry import NO_SOURCES, SourceRegistry, unsourced
@@ -31,6 +33,7 @@ from .plan import (
     MissionPlan,
     MissionTask,
     Recovery,
+    as_document,
     expected_files,
     plan_shape,
     recovery_shape,
@@ -723,6 +726,7 @@ class MissionService:
                         messages,
                         state=state,
                         save=lambda s: self._save_state(task_id, s),
+                        settle=partial(self._unsaved, ctx.workspace, task, tools),
                     )
                     output, calls = result.text, result.calls
                     problem = "Agotó sus pasos antes de terminar" if result.forced else ""
@@ -800,6 +804,17 @@ class MissionService:
         """Se da por bueno con lo que queda pendiente a la vista: lo leen quienes siguen y sale en la entrega."""
         self._s.runner.message(run_id, task_id, "auditor", "jarvis", "approval", f"Aceptado con reservas: {'; '.join(audit['issues'])}")
         self._task(task_id, run_id, status="completed", finished_at=now_iso())
+
+    @staticmethod
+    def _unsaved(workspace: Workspace, task: dict[str, Any], tools: Iterable[str], text: str) -> ToolCall | None:
+        """El documento prometido que el agente ha escrito entero en su respuesta en lugar de en el archivo."""
+        there = {f.name for f in workspace.files()}
+        absent = [n for n in expected_files(task["deliverable"]) if Path(n).name not in there and writes(n, tools) == "document_create"]
+        if len(absent) != 1 or not (found := as_document(text, absent[0])):
+            return None
+        title, markdown = found
+        title = clip(title or task["title"], 160)
+        return ToolCall("document_create", {"path": absent[0], "title": title, "markdown": f"# {title}\n\n{markdown}"})
 
     @staticmethod
     def _inputs(task: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> Rows:

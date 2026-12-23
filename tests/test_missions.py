@@ -10,6 +10,7 @@ from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
 from jarvis.core.settings import PartialProfile
 from jarvis.llm.base import Completion, Message, ToolCall
+from jarvis.orchestrator.plan import as_document
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -201,6 +202,53 @@ async def test_si_falta_el_archivo_prometido_se_pide_sin_gastar_una_auditoria(ja
     order = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
     assert order == "No has creado informe.md. Créalo ahora con document_create y pon dentro el contenido completo"
     assert sum(bool(r.schema) and AUDIT_FIELD in r.schema["properties"] for r in model.requests) == 1, "la primera vez no hay nada que auditar"
+
+
+REPORT = """## Interfaz
+
+- **React:** el ecosistema más grande, con más piezas hechas.
+- **Vue:** más fácil de aprender para un equipo pequeño.
+
+## Servidor
+
+Python con FastAPI se escribe deprisa y se prueba bien. """ + "Node comparte lenguaje con la interfaz. " * 20 + """
+
+## Conclusión
+
+Para empezar, FastAPI con SQLite. Más adelante, PostgreSQL."""
+
+
+async def test_un_informe_escrito_en_la_respuesta_se_guarda_sin_pedir_que_lo_repita(jarvis, model):
+    """El Investigador escribía el informe entero como respuesta y, sin archivo, tenía que volver a escribirlo: dos minutos más."""
+    model.wants(PLAN_FIELD, plan(step("Comparar tecnologías", "researcher", deliverable="El informe investigacion.md")))
+    said = f"Entendido. No hay documentos sobre esto: uso conocimiento general.\n\n**Tecnologías para gestionar proyectos**\n\n{REPORT}\n\n¿Quieres que profundice en alguna?"
+    model.on("Eres el Investigador", said, "Está en investigacion.md: recomiendo FastAPI con SQLite.")
+    run = await finish(jarvis, jarvis.missions.create("Compara tecnologías para gestionar proyectos")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 1, run["error"]
+    assert [a["path"].rpartition("/")[2] for a in jarvis.artifacts.list(run_id=run["id"])] == ["investigacion.md"]
+    text = next(jarvis.config.data_dir.rglob("investigacion.md")).read_text()
+    assert text.startswith("# Tecnologías para gestionar proyectos\n") and text.rstrip().endswith("PostgreSQL.")
+    assert "Entendido" not in text and "Sin fuentes consultadas" in text, "lo guarda la herramienta de siempre, con sus avisos"
+    detail = jarvis.missions.detail(run["id"])
+    assert any("se guarda en investigacion.md" in s["title"] for s in detail["steps"]) and task["output"].startswith("Está en investigacion.md")
+    assert jarvis.db.value("SELECT status FROM tool_calls WHERE tool = 'document_create'") == "ok"
+
+
+def test_solo_pasa_por_documento_lo_que_lo_es():
+    assert as_document(f"Vale.\n\n# Tecnologías\n\n{REPORT}", "a.md") == ("Tecnologías", REPORT)
+    assert as_document(f"Aquí tienes el contenido:\n\n**a.md**\n\n{REPORT}", "a.md") == ("", REPORT), "el nombre del archivo no es un título"
+    long = "Una introducción de verdad. " * 30
+    assert as_document(f"{long}\n\n{REPORT}", "a.md") == ("", f"{long}\n\n{REPORT}"), "una introducción larga no es un saludo"
+    for text in (
+        "He comparado tres opciones y recomiendo FastAPI.",
+        f"He creado a.md con esto:\n\n# Resumen\n\n{REPORT}",
+        f"# Tecnologías\n\n{REPORT}\n\n**Nota:** no se ha creado ningún archivo todavía.",
+        f"# Tecnologías\n\n{REPORT}\n\nConviene crear antes un documento de referencia.",
+        f"# Tecnologías\n\n{REPORT}\n\nEl resultado completo está en a.md.",
+        "# Uno\n\n## Dos\n\n## Tres\n\nPor escribir.",
+    ):
+        assert as_document(text, "a.md") is None, text[-80:]
 
 
 async def test_al_auditor_se_le_dice_que_un_extracto_es_un_extracto(jarvis, model):
