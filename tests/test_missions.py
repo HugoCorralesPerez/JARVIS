@@ -7,7 +7,8 @@ from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
 
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
-from jarvis.llm.base import Completion
+from jarvis.core.settings import PartialProfile
+from jarvis.llm.base import Completion, Message
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -190,6 +191,22 @@ async def test_al_auditor_se_le_dice_que_un_extracto_es_un_extracto(jarvis, mode
     assert "AQUÍ EL PROGRAMA OMITE" in seen and "El original está completo" in seen and 24_000 < len(seen) < 27_000
 
 
+def test_quien_escribe_archivos_aprovecha_el_sitio_que_sobra(jarvis):
+    """Un archivo largo se perdía y se repetía, tres minutos cada vez, aunque la conversación ocupase un cuarto de la ventana."""
+    short = [Message("system", "Eres el Programador."), Message("user", "Haz un programa")]
+    long = [*short, Message("assistant", "Leo el informe."), Message("user", "palabra " * 4600)]
+    write, read = jarvis.tools.specs(["files_write"]), jarvis.tools.specs(["files_read"])
+
+    def reply(messages, specs, **override):
+        sent, profile = jarvis.runner._ask(messages, specs, PartialProfile(**override), "coder")
+        assert sent == messages
+        return jarvis.models.profile("agent:coder", profile).max_tokens
+
+    assert reply(short, write) == 8192 and reply(short, read) == 4096
+    assert 4096 < reply(long, write) < 6000, "la conversación no pierde sitio: solo se reparte el que sobra"
+    assert reply(short, write, max_tokens=1000) == 2000 and reply(short, write, num_ctx=4096, max_tokens=512) == 1024
+
+
 async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, model):
     """El ejemplo del propio encargo se quedaba sin prototipo ni informe: la herramienta se cortaba y nadie se enteraba."""
     model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py")))
@@ -200,7 +217,7 @@ async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, mo
     assert run["status"] == "completed" and task["attempts"] == 1, run["error"]
     first, second, third = [r for r in model.requests if "Eres el Programador" in r.messages[0].content]
     assert "NO SE HA GUARDADO NADA" in second.messages[-1].content and second.messages[-2].content == "Ahora creo app.py."
-    assert (first.max_tokens, second.max_tokens, third.max_tokens) == (4096, 8192, 4096), "la repetición tiene el doble de sitio"
+    assert (first.max_tokens, second.max_tokens, third.max_tokens) == (8192, 8192, 8192), "si la conversación es corta, sobra sitio"
 
 
 async def test_una_pagina_que_no_arranca_vuelve_a_quien_la_hizo(jarvis, model):

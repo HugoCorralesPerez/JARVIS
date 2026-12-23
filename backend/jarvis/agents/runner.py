@@ -35,6 +35,7 @@ CUT = (
     "Repítela más corta, solo con lo imprescindible. Si aun así es mucho, repártelo en varios archivos, uno por mensaje."
 )
 CUT_HERE = "*(La respuesta se ha cortado aquí por larga.)*"
+WRITERS = frozenset({"files_write", "document_create", "code_run"})  # su contenido va entero en un solo mensaje
 MEMORY_TOOLS = frozenset({"memory_search", "memory_save", "memory_forget"})
 
 SaveState = Callable[[dict[str, Any]], None]
@@ -53,6 +54,10 @@ def without_name(text: str) -> str:
 
     clean = "".join(part if i % 2 else _OWN_NAME.sub(drop, part) for i, part in enumerate(_CODE.split(text)))
     return clean if clean[:1] == text[:1] else clean[:1].upper() + clean[1:]
+
+
+def _size(messages: list[Message]) -> int:
+    return sum(estimate_tokens(m.content) + sum(estimate_tokens(dumps(c.arguments)) for c in m.tool_calls) + 6 for m in messages)
 
 
 @dataclass
@@ -195,12 +200,13 @@ class AgentRunner:
                         )
                     )
                 self._agents.set_activity(agent["id"], "thinking", run_id=ctx.run_id)
-                profile = self._wider(override, agent["id"]) if cuts else override
+                offer = [] if last else specs
+                messages, profile = self._ask(transcript, offer, self._wider(override, agent["id"]) if cuts else override, agent["id"])
                 completion = await control.guard(
                     self._models.chat(
                         f"agent:{agent['id']}",
-                        self._fit(transcript, specs if not last else [], profile, agent["id"]),
-                        tools=None if last else specs,
+                        messages,
+                        tools=offer or None,
                         on_text=on_text,
                         run_id=ctx.run_id,
                         override=profile,
@@ -312,8 +318,10 @@ class AgentRunner:
         profile = self._models.profile(f"agent:{agent_id}", override)
         return override.model_copy(update={"max_tokens": max(profile.max_tokens, min(2 * profile.max_tokens, profile.num_ctx // 2))})
 
-    def _fit(self, transcript: list[Message], specs: list[ToolSpec], override: PartialProfile, agent_id: str) -> list[Message]:
-        """Ajusta la conversación a la ventana del modelo: primero adelgaza resultados antiguos, luego descarta turnos."""
+    def _ask(
+        self, transcript: list[Message], specs: list[ToolSpec], override: PartialProfile, agent_id: str
+    ) -> tuple[list[Message], PartialProfile]:
+        """Lo que se envía: la conversación que cabe y, a quien puede escribir un archivo, el hueco que sobra para hacerlo de una vez."""
         profile = self._models.profile(f"agent:{agent_id}", override)
         room = (
             profile.num_ctx
@@ -322,10 +330,20 @@ class AgentRunner:
             - estimate_tokens(dumps([s.parameters for s in specs]))
             - sum(estimate_tokens(s.description) + 12 for s in specs)
         )
+        messages = self._fit(transcript, room)
+        if not WRITERS & {s.name for s in specs}:
+            return messages, override
+        spare = int((room - _size(messages)) * 0.8)  # la cuenta es aproximada: se deja margen
+        reply = min(2 * profile.max_tokens, profile.num_ctx // 2, profile.reply_room + spare)
+        return messages, override.model_copy(update={"max_tokens": max(profile.max_tokens, reply)})
+
+    @staticmethod
+    def _fit(transcript: list[Message], room: int) -> list[Message]:
+        """Ajusta la conversación a la ventana del modelo: primero adelgaza resultados antiguos, luego descarta turnos."""
         messages = list(transcript)
 
         def total() -> int:
-            return sum(estimate_tokens(m.content) + sum(estimate_tokens(dumps(c.arguments)) for c in m.tool_calls) + 6 for m in messages)
+            return _size(messages)
 
         if total() <= room:
             return messages

@@ -68,7 +68,7 @@ Trabajan dos misiones a la vez, porque comparten el modelo; las demás hacen col
 | Tareas a la vez | 1 |
 | Pasos de un agente en una tarea | Entre 12 y 24, según el agente |
 | Repetir la misma acción con los mismos datos | 2 veces; a la tercera se le avisa y se corta |
-| Longitud de una respuesta | 4.096 tokens, unas seis páginas. Si no cabe, sigue donde se quedó. Si lo que no cabía era un archivo, lo repite con el doble de sitio |
+| Longitud de una respuesta | 4.096 tokens, unas seis páginas. Si no cabe, sigue donde se quedó. Quien escribe archivos puede llegar al doble si la conversación deja sitio |
 
 Se cambian en Settings → Autonomía o para una misión concreta. Tareas a la vez está en 1 porque el Mac tiene una sola GPU: dos generaciones simultáneas van más lentas que en fila.
 
