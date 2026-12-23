@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { addDays, ago, between, bytes, date, daysBetween, decimal, due, duration, isoDay, moment, plural, schedule, short, toDate } from '../lib/format'
+import { addDays, ago, between, bytes, date, daysBetween, decimal, due, duration, isoDay, moment, plural, limits, schedule, short, toDate } from '../lib/format'
 import { undone } from '../lib/labels'
 
 const clean = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ')
@@ -76,6 +76,38 @@ describe('citas', () => {
     expect(schedule('0 1 * * 1')).toBe('Cada lunes a la 1:00')
     expect(schedule('0 * * * *')).toBe('Cada hora en punto')
     expect(schedule('0 9 1 * *')).toBe('El día 1 de cada mes a las 9:00')
+  })
+  it.each([
+    ['0 19 * * 2,4', 'Cada martes y jueves a las 19:00'],
+    ['0 9 * * 0,6', 'Cada sábado y domingo a las 9:00'],
+    ['0 9 * * 1-6', 'De lunes a sábado a las 9:00'],
+    ['0 9 * * 5-7', 'De viernes a domingo a las 9:00'],
+    ['0 9 * * 1#1', 'El primer lunes de cada mes a las 9:00'],
+    ['0 18 * * 5L', 'El último viernes de cada mes a las 18:00'],
+    ['0 9 * * 1#1,5L', 'El primer lunes y el último viernes de cada mes a las 9:00'],
+    ['0 9 L * *', 'El último día de cada mes a las 9:00'],
+    ['0 9 1,15 * *', 'Los días 1 y 15 de cada mes a las 9:00'],
+    ['0 9 1,L * *', 'Los días 1 y último de cada mes a las 9:00'],
+    ['0 9 31 * *', 'El día 31 (o el último) de cada mes a las 9:00'],
+    ['13,43 * * * *', 'Cada 30 minutos'],
+    ['*/20 9,10,11 * * *', 'Cada 20 minutos, de 9:00 a 11:40'],
+    ['0 9,10,11,12 * * 1-5', 'Cada hora, de 9:00 a 12:00, de lunes a viernes'],
+    ['0 9,11 * * 1-5', 'De lunes a viernes a las 9:00 y 11:00'],
+    ['0 9 LW * *', 'El último día laborable de cada mes a las 9:00'],
+    ['0 9,10,11,12,13,16,17,18,19 * * *', 'Cada hora, de 9:00 a 13:00 y de 16:00 a 19:00'],
+    ['*/30 9,10,16,17 * * *', 'Cada 30 minutos, de 9:00 a 10:30 y de 16:00 a 17:30'],
+  ])('dice «%s» como lo dice el servidor', (cron, text) => expect(schedule(cron)).toBe(text))
+  it.each(['5,10 * * * *', '0 9-17 * * *', '0 9 1-7 * 1', 'cada rato', ''])('deja «%s» como está', (cron) => expect(schedule(cron)).toBe(cron))
+  it('dice desde cuándo y hasta cuándo', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 23, 10, 30) })
+    expect(limits('', '')).toBe('')
+    expect(limits('2026-12-28T00:00', '2027-01-03T23:59')).toBe(', desde el 28 de diciembre, hasta el 3 de enero')
+    expect(limits(undefined, '2028-01-03T10:05')).toBe(', hasta el 3 de enero de 2028 a las 10:05')
+    expect(limits('2026-12-23T17:00', '')).toBe(', desde hoy a las 17:00')
+    expect(limits('', '2026-12-23T23:59')).toBe(', solo hoy')
+    expect(limits('2026-12-24T00:00', '2026-12-24T23:59')).toBe(', solo el 24 de diciembre')
+    expect(limits('2026-12-24T09:00', '2026-12-24T23:59')).toBe(', desde el 24 de diciembre a las 9:00, hasta el 24 de diciembre')
+    vi.useRealTimers()
   })
 })
 

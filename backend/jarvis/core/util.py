@@ -65,10 +65,16 @@ def human_date(day: str) -> str:
     return text if abs((value - local_now().date()).days) < 180 else f"{text} de {value.year}"
 
 
+def human_day(moment: datetime) -> str:
+    """«jueves 24 de diciembre», en el calendario del usuario."""
+    local = moment.astimezone(local_tz())
+    return f"{WEEKDAYS[local.weekday()]} {human_date(local.date().isoformat())}"
+
+
 def human_moment(moment: datetime) -> str:
     """«jueves 24 de diciembre a las 9:00», en la hora del reloj del usuario."""
     local = moment.astimezone(local_tz())
-    return f"{WEEKDAYS[local.weekday()]} {human_date(local.date().isoformat())} {human_time(local.hour, local.minute)}"
+    return f"{human_day(local)} {human_time(local.hour, local.minute)}"
 
 
 def human_time(hour: int, minute: int) -> str:

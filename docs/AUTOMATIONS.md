@@ -11,16 +11,21 @@ Escribe en el chat **«Recuérdame llamar al gestor mañana a las 9»**. JARVIS 
 | Un día y una hora | «el viernes a las cinco y media de la tarde», «el 15 de enero a las 10», «esta noche a las 9» |
 | Un rato | «dentro de dos horas», «en media hora», «dentro de tres días a las 10» |
 | Antes de algo | «la reunión del viernes a las 10, una hora antes» |
-| Que se repita | «cada 8 horas», «todos los días a las 8», «de lunes a viernes a las 7 y media», «cada lunes…», «cada día 1 del mes…», «todos los años el 3 de mayo…» |
+| Que se repita | «todos los días a las 8 y a las 20», «los martes y jueves a las 7 de la tarde», «todos los días menos los domingos…», «los días 1 y 15 de cada mes…», «el último viernes de cada mes…», «el último día laborable de cada mes…», «todos los años el 3 de mayo…» |
+| Cada poco | «cada 8 horas», «cada media hora de 9 a 14», «cada hora de 9 a 13 y de 16 a 19 de lunes a viernes» |
+| Con principio o final | «cada 8 horas durante 7 días», «todos los días a las 9 hasta el viernes», «… a partir del lunes», «los próximos tres lunes…», «del 2 al 8 de enero…», «los lunes de enero…» |
 
-- **Si falta la hora o el día, te lo pregunta.** No lo inventa.
+- **Si falta algo, te lo pregunta**: la hora, el día, hasta cuándo o de qué hora a qué hora. No lo inventa.
+- **Si una fecha no cuadra, te lo dice**: «el viernes 2 de enero» cuando el 2 cae en sábado.
+- **Cambiar uno recién creado**: di «mejor a las 11». Crea el nuevo y te pide permiso para quitar el anterior.
 - **La fecha la calcula el programa a partir de tu frase**, no el modelo: el modelo se equivocaba en una de cada cuatro. Si la frase da varios momentos a la vez, sí decide el modelo. Lee la confirmación.
 - **Si no dices si es de la mañana o de la tarde**, para hoy se toma la próxima vez que sea esa hora. Para otro día, de 7 a 12 es por la mañana y de 1 a 6 por la tarde.
 - **Si JARVIS estaba cerrado** a esa hora, el aviso llega en cuanto se abre y dice para cuándo era.
 - **Para verlos o quitarlos**, pregunta «¿qué recordatorios tengo?» o pide «quita el de llamar al gestor». Quitar uno te pide permiso.
-- **Los ya cumplidos** se apagan solos y quedan recogidos en Automation, donde se pueden borrar todos a la vez.
+- **Los ya cumplidos**, y los que llegan a su final, se apagan solos y quedan recogidos en Automation, donde se pueden borrar todos a la vez.
+- **El día 29, 30 o 31 de cada mes** suena también en los meses que no llegan: ese mes, el último día.
 
-En el chat no se puede pedir «cada media hora», «cada dos días» ni «los fines de semana»: te lo dirá. Con un **Horario** del constructor sí, escribiendo la expresión cron.
+No se puede pedir «cada dos días», «cada dos semanas», «cada tres meses», «cada 5 horas», ni saltarse festivos o fechas sueltas («menos el 25»). Te lo dice y propone lo más parecido.
 
 ## Primeros pasos
 
@@ -51,7 +56,7 @@ Un flujo nuevo nace siempre desactivado.
 |---|---|
 | Inicio manual | Pulsas Ejecutar |
 | Fecha concreta | Llega ese día y esa hora. Ocurre una sola vez, y después el flujo se apaga |
-| Horario | Llega la hora: cada día, ciertos días de la semana, cada mes, o una expresión cron propia |
+| Horario | Llega la hora: cada día, ciertos días de la semana, cada mes, cada pocos minutos, o una expresión cron propia. Puede tener principio y final; después de la última vez, el flujo se apaga |
 | Documento añadido | Un documento nuevo está leído. Puede limitarse a una carpeta o a la bandeja de entrada |
 | Suceso | Ocurre algo dentro de JARVIS, con filtros opcionales |
 

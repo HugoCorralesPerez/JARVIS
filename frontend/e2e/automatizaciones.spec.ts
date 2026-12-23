@@ -148,6 +148,42 @@ test('la plantilla de recordatorio pide la fecha, no admite una pasada y avisa d
   expect(saved.enabled && saved.graph.nodes[0].config.at).toBe(`${day}T18:30`)
 })
 
+test('un horario puede tener varios días, principio y final', async ({ page }) => {
+  await page.goto('/automation')
+  const graph = {
+    nodes: [
+      { id: 'n1', type: 'trigger.schedule', label: '', config: { cron: '0 19 * * 2,4' }, position: { x: 0, y: 0 } },
+      { id: 'n2', type: 'action.notify', label: '', config: { title: 'Ir al gimnasio' }, position: { x: 350, y: 0 } },
+    ],
+    edges: [{ id: 'e1', source: 'n1', target: 'n2', branch: '' }],
+  }
+  const headers = { origin: new URL(page.url()).origin }
+  const { id } = await (await page.request.post('/api/automations', { data: { name: 'Gimnasio', graph }, headers })).json()
+  await page.goto(`/automation/${id}`)
+  const start = page.locator('.react-flow__node').first()
+  await expect(start).toContainText('Cada martes y jueves a las 19:00')
+  await start.click()
+  const panel = page.getByRole('complementary', { name: 'Configuración del bloque' })
+  const days = panel.getByRole('group', { name: 'Días' })
+  await expect(days.locator('[aria-pressed=true]')).toHaveText(['M', 'J'])
+  await days.getByRole('button', { name: 'Sábado' }).click()
+  await days.getByRole('button', { name: 'Martes' }).click()
+  await expect(start).toContainText('Cada jueves y sábado a las 19:00')
+  await panel.getByText('Con principio o final').click()
+  await panel.getByLabel('Hasta').fill('2020-01-01T10:00')
+  await expect(panel).toContainText('Esa fecha ya ha pasado')
+  await panel.getByLabel('Hasta').fill('2099-06-30T23:59')
+  await expect(panel).not.toContainText('Esa fecha ya ha pasado')
+  await expect(start).toContainText('hasta el 30 de junio de 2099')
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Guardado' })).toBeVisible()
+  await page.getByRole('switch', { name: 'Flujo activado' }).click()
+  await expect(page.getByRole('switch', { name: 'Flujo activado' })).toBeChecked()
+  const saved = (await data(page, '/automations')).find((a: any) => a.id === id)
+  expect(saved.graph.nodes[0].config).toMatchObject({ cron: '0 19 * * 4,6', until: '2099-06-30T23:59' })
+  expect([4, 6]).toContain(new Date(saved.next_run_at).getDay())
+})
+
 test('los recordatorios cumplidos se apartan y se pueden borrar juntos', async ({ page }) => {
   await page.goto('/automation')
   const graph = {

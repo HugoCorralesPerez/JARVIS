@@ -83,26 +83,72 @@ export function duration(seconds: number | null | undefined): string {
 export const between = (from: string | null, to: string | null) =>
   from ? duration((toDate(to ?? new Date().toISOString()).getTime() - toDate(from).getTime()) / 1000) : ''
 
-/** Convierte un horario cron sencillo en una frase; si no lo es, devuelve el propio cron. */
+const WEEK = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
+const together = (words: string[]) => [words.slice(0, -1).join(', '), words.at(-1)].filter(Boolean).join(' y ')
+const numbers = (v = '') => (/^\d+(,\d+)*$/.test(v) ? v.split(',').map(Number) : [])
+
+/** «* * 2,4» → «cada martes y jueves». Vacío si no se sabe decir con palabras. */
+function whichDays(date = '', month = '', weekday = ''): string {
+  if (weekday === '*' && month === '*') {
+    const known: Record<string, string> = { '*': 'cada día', L: 'el último día de cada mes', LW: 'el último día laborable de cada mes' }
+    if (known[date]) return known[date]
+    if (!/^\d+(,\d+)*(,L)?$/.test(date)) return ''
+    const days = date.split(',').map((d) => (d === 'L' ? 'último' : d))
+    // En los meses que no llegan a ese día, el servidor avisa el último.
+    const short = days.some((d) => +d > 28) && !days.includes('último') ? ' (o el último)' : ''
+    return `${days.length > 1 ? 'los días' : 'el día'} ${together(days)}${short} de cada mes`
+  }
+  if (weekday === '*') return /^\d+ \d+$/.test(`${date} ${month}`) ? `cada ${dayMonth.format(new Date(2028, +month - 1, +date))}` : ''
+  if (date !== '*' || month !== '*') return ''
+  if (/^[0-7](,[0-7])*$/.test(weekday)) return `cada ${together([...new Set(numbers(weekday).map((d) => (d + 6) % 7))].sort((a, b) => a - b).map((d) => WEEK[d + 1]!))}`
+  if (/^[0-7]-[0-7]$/.test(weekday)) return `de ${WEEK[+weekday[0]!]} a ${WEEK[+weekday[2]!]}`
+  if (!/^[0-7](#[1-5]|L)(,[0-7](#[1-5]|L))*$/.test(weekday)) return ''
+  const order: Record<string, string> = { 1: 'primer', 2: 'segundo', 3: 'tercer', 4: 'cuarto', 5: 'quinto', L: 'último' }
+  return `${together(weekday.split(',').map((d) => `el ${order[d.at(-1)!]} ${WEEK[+d[0]!]}`))} de cada mes`
+}
+
+/** «0» y «9,18» → «a las 9:00 y 18:00»; «*\/15» y «*» → «cada 15 minutos». */
+function whatTimes(minute = '', hour = ''): string {
+  const step = minute.match(/^\*(?:\/(\d+))?$/)
+  const minutes = step ? Array.from({ length: 60 }, (_, m) => m).filter((m) => m % Math.max(1, +(step[1] ?? 1)) === 0) : numbers(minute)
+  const hours = numbers(hour)
+  if (!minutes.length || !(hours.length || hour === '*')) return ''
+  const first = minutes[0]!
+  // «De 9 a 13 y de 16 a 19»: cada tramo de horas seguidas, con su principio y su final.
+  const spans: number[][] = []
+  for (const h of hours) spans.at(-1)?.at(-1) === h - 1 ? spans.at(-1)!.push(h) : spans.push([h])
+  const clock = (h: number, m: number) => `${h}:${String(m).padStart(2, '0')}`
+  const ranges = spans.map((s) => `de ${clock(s[0]!, first)} a ${clock(s.at(-1)!, minutes.at(-1)!)}`).join(' y ')
+  if (minutes.length === 1) {
+    if (!hours.length) return first ? `cada hora, en el minuto ${first}` : 'cada hora en punto'
+    if (hours.length > 3 && spans.every((s) => s.length > 2)) return `cada hora, ${ranges}`
+    return together([at(hours[0]!, first), ...hours.slice(1).map((h) => clock(h, first))])
+  }
+  const gap = minutes[1]! - first
+  if (first >= gap || first + gap * minutes.length < 60 || !minutes.every((m, i) => m === first + gap * i)) return ''
+  const every = gap > 1 ? `cada ${gap} minutos` : 'cada minuto'
+  return hours.length ? `${every}, ${ranges}` : every
+}
+
+/** Un horario cron, con palabras. Si no se sabe decir, el propio cron. */
 export function schedule(cron: string): string {
-  const [minute, hour, dayOfMonth, month, weekday] = cron.trim().split(/\s+/)
-  const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
-  const fixed = (v?: string): v is string => !!v && /^\d+$/.test(v)
-  if (fixed(month) && fixed(dayOfMonth) && weekday === '*' && fixed(hour) && fixed(minute))
-    return `Cada ${dayMonth.format(new Date(2028, +month - 1, +dayOfMonth))} ${at(hour, minute)}`
-  if (minute === '0' && hour === '*' && dayOfMonth === '*' && month === '*' && weekday === '*') return 'Cada hora en punto'
-  const hours = hour?.includes(',') && fixed(minute) && dayOfMonth === '*' && month === '*' && weekday === '*' ? hour.split(',').map((h) => at(h, minute)) : []
-  if (hours.length) return `Cada día ${hours.map((h, n) => (n ? h.split(' ').at(-1) : h)).join(', ').replace(/, ([^,]+)$/, ' y $1')}`
-  if (month !== '*') return cron
-  const every = minute?.match(/^\*\/(\d+)$/)
-  if (every && hour === '*' && dayOfMonth === '*' && weekday === '*') return `Cada ${every[1]} minutos`
-  if (!fixed(minute)) return cron
-  if (hour === '*' && dayOfMonth === '*' && weekday === '*') return `Cada hora, en el minuto ${minute}`
-  if (!fixed(hour)) return cron
-  const time = at(hour, minute)
-  if (dayOfMonth === '*' && weekday === '*') return `Cada día ${time}`
-  if (dayOfMonth === '*' && weekday === '1-5') return `De lunes a viernes ${time}`
-  if (dayOfMonth === '*' && fixed(weekday)) return `Cada ${names[+weekday]} ${time}`
-  if (weekday === '*' && fixed(dayOfMonth)) return `El día ${dayOfMonth} de cada mes ${time}`
-  return cron
+  const [minute, hour, ...rest] = cron.trim().split(/\s+/)
+  const [days, times] = [whichDays(...rest), whatTimes(minute, hour)]
+  if (!days || !times) return cron
+  const text = !times.startsWith('cada') ? `${days} ${times}` : days === 'cada día' ? times : `${times}, ${days}`
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/** «, desde el 28 de diciembre, hasta el 3 de enero a las 10:30». La hora solo si no es el día entero. */
+export function limits(since = '', until = ''): string {
+  const say = (word: string, value: string, wholeDay: string) => {
+    const when = toDate(value)
+    if (!value || Number.isNaN(when.getTime())) return ''
+    const far = Math.abs(when.getTime() - Date.now()) > 180 * 86_400_000
+    const day = isoDay(when) === isoDay(new Date()) ? 'hoy' : `el ${dayMonth.format(when)}${far ? ` de ${when.getFullYear()}` : ''}`
+    return `, ${word} ${day}${value.endsWith(wholeDay) ? '' : ` ${at(when.getHours(), when.getMinutes())}`}`
+  }
+  const start = since || `${isoDay(new Date())}T00:00`
+  if (until.endsWith('23:59') && start === `${until.slice(0, 10)}T00:00`) return say('solo', until, '23:59')
+  return say('desde', since, '00:00') + say('hasta', until, '23:59')
 }

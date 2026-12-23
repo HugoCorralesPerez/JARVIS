@@ -45,6 +45,69 @@ async def test_lo_que_creo_la_propia_mision_se_puede_corregir_sin_preguntar(jarv
     assert done.ok and not jarvis.approvals.list("pending")
 
 
+CODE = """def total(lineas):
+    suma = 0
+    for linea in lineas:
+        if linea:
+            suma += float(linea)
+    return suma
+"""
+
+
+@pytest.mark.parametrize(
+    "find, replace, expected",
+    [
+        # Copiado sin el sangrado, como hacen los modelos pequeños
+        ("if linea:\n    suma += float(linea)", "if linea.strip():\n    suma += int(linea)", "        if linea.strip():\n            suma += int(linea)\n    return suma"),
+        ("suma += float(linea)", "suma += 1", "            suma += 1\n"),
+        # Con más sangrado del que tiene
+        ("            for linea in lineas:\n                if linea:", "            for x in lineas:\n\n                if x:", "    for x in lineas:\n\n        if x:\n"),
+        # Con tabuladores, o con espacios al final
+        ("\tsuma = 0  \n\tfor linea in lineas:", "\tsuma = 1\n\tfor linea in lineas:", "    suma = 1\n    for linea in lineas:\n"),
+        # La primera línea sin sangrado y las demás con el suyo
+        ("if linea:\n            suma += float(linea)", "if linea != ';':\n            suma += int(linea)", "        if linea != ';':\n            suma += int(linea)\n    return"),
+        # Una línea por varias, dadas sin sangrado
+        ("suma += float(linea)", "valor = float(linea)\nsuma += valor", "            valor = float(linea)\n            suma += valor\n    return"),
+        ("float(linea)", "(\nfloat(linea)\n)", "            suma += (\nfloat(linea)\n)\n"),
+        # Quitar líneas enteras no deja restos
+        ("if linea:\n            suma += float(linea)\n", "pass", "    for linea in lineas:\n        pass\n    return"),
+        ("    suma = 0\n", "", "def total(lineas):\n    for linea"),
+        # Añadir detrás algo que va fuera de la función
+        ("return suma", "return suma\n\n\ndef otra():\n    return 1\n\n\ndef mas(lineas):\n    suma = 2\n    return suma", "    return suma\n\n\ndef otra():\n    return 1\n"),
+    ],
+)
+async def test_un_cambio_vale_aunque_los_espacios_no_coincidan(jarvis, find, replace, expected):
+    ctx = context(jarvis, run_id=run_row(jarvis))
+    await jarvis.executor.execute(call("files_write", path="a.py", content=CODE), ctx)
+    done = await jarvis.executor.execute(call("files_edit", path="a.py", find=find, replace=replace), ctx)
+    text = (ctx.workspace.root / "a.py").read_text()
+    assert done.ok and expected in text and text.endswith("    return suma\n"), text
+
+
+async def test_si_el_fragmento_no_esta_se_ensena_lo_que_hay_y_no_se_toca_nada(jarvis):
+    ctx = context(jarvis, run_id=run_row(jarvis))
+    await jarvis.executor.execute(call("files_write", path="a.py", content=CODE), ctx)
+    close = await jarvis.executor.execute(call("files_edit", path="a.py", find="if linea != '':\n    suma += float(linea)", replace="x"), ctx)
+    assert close.status == "error" and "Líneas 4 a 5" in close.text and "        if linea:\n            suma += float(linea)" in close.text
+    far = await jarvis.executor.execute(call("files_edit", path="a.py", find="import requests", replace="x"), ctx)
+    assert far.status == "error" and "Líneas 1 a 6" in far.text and "return suma" in far.text
+    twice = await jarvis.executor.execute(call("files_edit", path="a.py", find="linea", replace="x"), ctx)
+    assert twice.status == "error" and "veces" in twice.text
+    assert (ctx.workspace.root / "a.py").read_text() == CODE
+
+
+async def test_un_error_de_sintaxis_se_dice_al_escribir(jarvis):
+    ctx = context(jarvis, run_id=run_row(jarvis))
+    broken = await jarvis.executor.execute(call("files_write", path="a.py", content="try:\nx = 1\n"), ctx)
+    assert broken.ok and "no es Python válido. Línea 2" in broken.text
+    fixed = await jarvis.executor.execute(call("files_edit", path="a.py", find="try:\n", replace=""), ctx)
+    assert fixed.ok and "ATENCIÓN" not in fixed.text
+    data = await jarvis.executor.execute(call("files_write", path="a.json", content='{"a": }'), ctx)
+    assert data.ok and "no se puede leer como json" in data.text
+    fine = await jarvis.executor.execute(call("files_write", path="b.py", content="print('\\d')\n" + "x = " + "(" * 50 + "1" + ")" * 50 + "\n"), ctx)
+    assert fine.ok and "ATENCIÓN" not in fine.text
+
+
 async def test_si_el_archivo_cambia_mientras_decides_se_vuelve_a_preguntar(jarvis):
     ctx = context(jarvis)
     target = ctx.workspace.root / "doc.txt"

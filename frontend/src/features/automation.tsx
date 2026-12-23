@@ -74,10 +74,11 @@ function Steps({ flow, info }: { flow: { graph: Flow['graph'] }; info: FlowInfo 
   )
 }
 
-/** Un recordatorio que ya avisó: queda el historial, pero no estorba entre los flujos vivos. */
+/** Un recordatorio que ya avisó, o que llegó a su final: queda el historial, pero no estorba entre los flujos vivos. */
 const fulfilled = (f: Flow, now: number) => {
   const triggers = f.graph.nodes.filter((n) => isTrigger(n.type))
-  return !f.enabled && !!f.last_run_at && triggers.every((n) => n.type === 'trigger.once' && new Date(n.config.at).getTime() <= now)
+  const end = (n: (typeof triggers)[number]) => (n.type === 'trigger.once' ? n.config.at : n.type === 'trigger.schedule' ? n.config.until : '')
+  return !f.enabled && !!f.last_run_at && triggers.every((n) => end(n) && new Date(end(n)).getTime() <= now)
 }
 
 function Flows({ flows }: { flows: ReturnType<typeof useApi<Flow[]>> }) {

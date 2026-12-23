@@ -1,7 +1,7 @@
 """Recordatorios y citas de una sola vez: se cumplen una vez, aunque sea tarde, y nunca se promete lo que no se ha creado."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import approval, call, run_row, until
@@ -14,8 +14,8 @@ from jarvis.bootstrap import Lifecycle, build
 from jarvis.chat.context import nudges
 from jarvis.chat.service import without_phantoms
 from jarvis.core.errors import Conflict, Invalid
-from jarvis.core.util import MONTHS, dumps, human_moment, local_now, local_tz
-from jarvis.core.when import Said, asks_for_reminder, first, reminder_text, understand
+from jarvis.core.util import MONTHS, dumps, human_day, human_moment, iso, local_now, local_tz, parse_iso
+from jarvis.core.when import Said, asks_for_reminder, first, reminder_text, trigger, understand
 
 NOW = datetime(2026, 12, 23, 10, 30, 20, tzinfo=local_tz())  # miércoles
 
@@ -155,6 +155,33 @@ def test_si_falta_el_momento_o_ha_pasado_no_se_inventa(said, reason):
         ("a las 9 de la noche lo del cumpleaños, que es el 5 de marzo, y", "date=2027-03-05, time=21:00"),
         ("esta noche a la una", "date=2026-12-24, time=01:00"),
         ("cuando sean las cinco", "time=17:00"),
+        # Escrito deprisa
+        ("lunes a las 9", "date=2026-12-28, time=09:00"),
+        ("lunes 9:00", "date=2026-12-28, time=09:00"),
+        ("lunes 9h", "date=2026-12-28, time=09:00"),
+        ("mañana 15:45", "date=2026-12-24, time=15:45"),
+        ("lunes 28 a las 9", "date=2026-12-28, time=09:00"),
+        ("el lunes 4 a las 9", "date=2027-01-04, time=09:00"),  # no el lunes que viene, que es 28
+        ("el 4, lunes, a las 9", "date=2027-01-04, time=09:00"),
+        ("mañana, jueves 24, a las 9", "date=2026-12-24, time=09:00"),
+        ("mañana a las 9'30", "date=2026-12-24, time=09:30"),
+        ("en 1h30", "in_minutes=90"),
+        ("en 45m", "in_minutes=45"),
+        ("cada 8h", "every_hours=8"),
+        # Contando desde hoy
+        ("el siguiente lunes a las 9", "date=2026-12-28, time=09:00"),
+        ("el jueves de esta semana a las 9", "date=2026-12-24, time=09:00"),
+        ("el lunes de dentro de dos semanas a las 9", "date=2027-01-04, time=09:00"),
+        ("el lunes en ocho días a las 9", "date=2027-01-04, time=09:00"),
+        ("dentro de una semana y dos días a las 9", "date=2027-01-01, time=09:00"),
+        ("dentro de un mes y medio a las 9", "date=2027-02-07, time=09:00"),
+        ("dentro de dos días y tres horas", "in_minutes=3060"),
+        ("el último día hábil del mes a las 9", "date=2026-12-31, time=09:00"),
+        ("el primer día laborable de enero a las 9", "date=2027-01-04, time=09:00"),  # el 1 es fiesta; el 2 y el 3, fin de semana
+        # No son fechas
+        ("a las 9 media pastilla, o sea, 1/2 pastilla, y", "time=21:00"),
+        ("mañana a las 9 con Domingo", "date=2026-12-24, time=09:00"),
+        ("el lunes 2 pastillas a las 9", "date=2026-12-28, time=09:00"),
         ("el lunes", "date=2026-12-28"),
         ("", ""),
     ],
@@ -168,9 +195,11 @@ def test_entiende_cuando_lo_dices(phrase, expected):
     "phrase",
     [
         "a las 9 el pan y a las 10 la leche",
-        "los martes y jueves a las 7",
-        "el viernes 2 de enero a las 11",
-        "el 31 de febrero a las 9",
+        "el martes y el jueves a las 7",
+        "los martes a las 9 y los jueves a las 10",
+        "mañana y pasado a las 9",
+        "el lunes y el siguiente a las 9",
+        "este lunes y el próximo a las 9",
         "mañana a las 9 el regalo del viernes",
         "a las 10 lo de esta noche y lo de mañana",
     ],
@@ -193,6 +222,40 @@ def test_si_la_frase_dice_varias_cosas_no_adivina(phrase):
         ("un lunes del mes que viene a las 9", "qué día"),
         ("una hora antes de la reunión", "cuándo es ni la hora"),
         ("el día antes de la boda", "qué día es ni la hora"),
+        ("este finde a las 11", "qué día"),
+        ("esta semana a las 9", "qué día"),
+        ("antes del viernes a las 9", "qué día"),
+        ("el sábado o el domingo a las 11", "qué día"),
+        ("mañana entre las 9 y las 10", "la hora"),
+        ("todos los días a las 9 hasta el verano", "hasta cuándo"),
+        ("todos los días a las 9 hasta que acabe el curso", "hasta cuándo"),
+        ("todos los sábados de verano a las 9", "hasta cuándo"),
+        ("los lunes en enero y marzo a las 9", "hasta cuándo"),
+        ("la primera semana de enero todos los días a las 9", "hasta cuándo"),
+        ("cada hora durante el día", "de qué hora a qué hora"),
+        ("cada hora por la tarde", "de qué hora a qué hora"),
+        ("cada hora menos por la noche", "de qué hora a qué hora"),
+        ("mañana cada 2 horas", "de qué hora a qué hora"),
+        ("todos los días cada hora hasta las 8 de la tarde", "de qué hora a qué hora"),
+        ("los días 1, 10 y 20 a las 9", "si es todos los meses"),
+        ("dos veces al día a las 9", "a qué otras horas"),
+        ("una vez a la semana a las 9", "qué día"),
+        ("cada 8 horas a partir del lunes", "a qué hora empieza"),
+        ("algún lunes a las 9", "qué día"),
+        ("un par de lunes a las 9", "qué día"),
+        ("dos martes al mes a las 9", "qué día"),
+        ("el primer lunes a las 9", "qué día"),
+        ("el penúltimo viernes de cada mes a las 9", "qué día"),
+        ("el próximo día laborable a las 9", "qué día"),
+        ("en enero a las 9", "qué día"),
+        ("el Viernes Santo a las 9", "qué día"),
+        ("dentro de una semana y media a las 9", "qué día"),
+        ("el lunes a las 9 o a las 10", "la hora"),
+        ("cada día a las 25:00", "la hora"),
+        ("cada día a las 9:75", "la hora"),
+        ("los próximos lunes a las 9", "hasta cuándo"),
+        ("los próximos 5 días laborables a las 9", "hasta cuándo"),
+        ("todos los días a las 9, solo 3 veces,", "hasta cuándo"),
     ],
 )
 def test_lo_que_falta_se_pregunta(phrase, missing):
@@ -200,10 +263,172 @@ def test_lo_que_falta_se_pregunta(phrase, missing):
     assert said and said.missing == missing and not said.complete
 
 
-@pytest.mark.parametrize("phrase", ["cada media hora", "cada 20 minutos", "cada dos días", "cada 5 horas", "cada hora y media", "los fines de semana a las 9"])
-def test_lo_que_no_se_puede_repetir_se_dice(phrase):
+@pytest.mark.parametrize(
+    "phrase, reason",
+    [
+        ("cada dos días", "no cada dos días"),
+        ("en días alternos a las 9", "no cada dos días"),
+        ("un lunes sí y otro no a las 9", "no cada dos días"),
+        ("cada trimestre", "ni cada trimestre"),
+        ("cada 5 horas", "no cuadra con el reloj"),
+        ("cada hora y media", "no cuadra con el reloj"),
+        ("cada 45 minutos", "no cuadra con el reloj"),
+        ("todos los días menos festivos a las 9", "festivos"),
+        ("todos los días a las 9 menos el 25", "no fechas sueltas"),
+        ("todos los días a las 9 menos en agosto", "no fechas sueltas"),
+        ("todos los días a las 9 excepto navidad", "no fechas sueltas"),
+        ("todos los días a las 9 menos mañana", "no fechas sueltas"),
+        ("cada lunes a las 9 menos el 28 de diciembre", "no fechas sueltas"),
+        ("el primer día laborable de cada mes a las 9", "solo se puede el último"),
+        ("cada 30 minutos de 9:30 a 11 y de 16 a 18", "en el mismo minuto"),
+        ("el 31 de febrero a las 9", "no existe"),
+        ("el viernes 2 de enero a las 9", "El 2 de enero es sábado, no viernes"),
+        ("lunes 27 a las 9", "El 27 de diciembre es domingo, no lunes"),
+        ("mañana viernes a las 9", "El 24 de diciembre es jueves, no viernes"),
+        ("el martes de esta semana a las 9", "ya ha pasado"),
+    ],
+)
+def test_lo_que_no_se_puede_repetir_se_dice(phrase, reason):
     said = understand(f"Recuérdame beber agua {phrase}", NOW)
-    assert said and "se puede repetir" in said.problem
+    assert said and reason in said.problem and not said.complete
+
+
+@pytest.mark.parametrize(
+    "phrase, expected, first_time",
+    [
+        # Ciertos días de la semana
+        ("los martes y jueves a las 7 de la tarde", "cada martes y jueves a las 19:00", "2026-12-24T19:00"),
+        ("cada lunes, miércoles y viernes a las 9", "cada lunes, miércoles y viernes a las 9:00", "2026-12-25T09:00"),
+        ("de lunes a sábado a las 8", "de lunes a sábado a las 8:00", "2026-12-24T08:00"),
+        ("todos los días menos los domingos a las 9", "de lunes a sábado a las 9:00", "2026-12-24T09:00"),
+        ("todos los días excepto sábados y domingos a las 9", "de lunes a viernes a las 9:00", "2026-12-24T09:00"),
+        ("los findes a las 10", "cada sábado y domingo a las 10:00", "2026-12-26T10:00"),
+        ("los viernes y sábados a las 12 de la noche", "cada sábado y domingo a las 0:00", "2026-12-26T00:00"),
+        ("la clase de los martes y jueves a las 10, media hora antes,", "cada martes y jueves a las 9:30", "2026-12-24T09:30"),
+        # Ciertos días del mes
+        ("el primer lunes de cada mes a las 9", "el primer lunes de cada mes a las 9:00", "2027-01-04T09:00"),
+        ("cada último viernes de mes a las 18", "el último viernes de cada mes a las 18:00", "2026-12-25T18:00"),
+        ("el último día de cada mes a las 9", "el último día de cada mes a las 9:00", "2026-12-31T09:00"),
+        # Varias veces al día
+        ("todos los días a las 8 y a las 20", "cada día a las 8:00 y 20:00", "2026-12-23T20:00"),
+        ("cada media hora", "cada 30 minutos", "2026-12-23T11:00"),
+        ("cada 20 minutos de 9 a 14", "cada 20 minutos, de 9:00 a 13:40", "2026-12-23T10:40"),
+        ("cada hora de 9 a 6", "cada hora, de 9:00 a 18:00", "2026-12-23T11:00"),
+        ("cada hora en punto", "cada hora en punto", "2026-12-23T11:00"),
+        ("cada dos horas entre las 9 y las 15 de lunes a viernes", "de lunes a viernes a las 9:00, 11:00, 13:00 y 15:00", "2026-12-23T11:00"),
+        ("cada 24 horas a las 9", "cada día a las 9:00", "2026-12-24T09:00"),
+        # Con principio y final
+        ("todos los días a las 8 durante una semana", "cada día a las 8:00, hasta el miércoles 30 de diciembre", "2026-12-24T08:00"),
+        ("a las 20:00 durante 5 días", "cada día a las 20:00, hasta el domingo 27 de diciembre", "2026-12-23T20:00"),
+        ("los próximos 3 días a las 9", "cada día a las 9:00, hasta el sábado 26 de diciembre", "2026-12-24T09:00"),
+        ("todos los días a las 9 hasta el viernes a las 12", "cada día a las 9:00, hasta el viernes 25 de diciembre a las 12:00", "2026-12-24T09:00"),
+        ("cada día a las 9 hasta fin de mes", "cada día a las 9:00, hasta el jueves 31 de diciembre", "2026-12-24T09:00"),
+        ("todos los días a las 9 hasta el verano, hasta Reyes", "cada día a las 9:00, hasta el miércoles 6 de enero", "2026-12-24T09:00"),
+        ("todos los días a las 9 a partir del lunes", "cada día a las 9:00, desde el lunes 28 de diciembre", "2026-12-28T09:00"),
+        ("la semana que viene todos los días a las 9", "cada día a las 9:00, desde el lunes 28 de diciembre, hasta el domingo 3 de enero", "2026-12-28T09:00"),
+        ("durante 5 días a las 9 y a las 21", "cada día a las 9:00 y 21:00, hasta el lunes 28 de diciembre a las 10:30", "2026-12-23T21:00"),
+        ("todos los días de diciembre a las 9", "cada día a las 9:00, hasta el jueves 31 de diciembre", "2026-12-24T09:00"),
+        ("los lunes de enero a las 9", "cada lunes a las 9:00, desde el viernes 1 de enero, hasta el domingo 31 de enero", "2027-01-04T09:00"),
+        ("todos los días a las 9 en enero y febrero", "cada día a las 9:00, desde el viernes 1 de enero, hasta el domingo 28 de febrero", "2027-01-01T09:00"),
+        ("de noviembre a febrero los sábados a las 9", "cada sábado a las 9:00, hasta el domingo 28 de febrero", "2026-12-26T09:00"),
+        ("del 2 al 8 de enero a las 9", "cada día a las 9:00, desde el sábado 2 de enero, hasta el viernes 8 de enero", "2027-01-02T09:00"),
+        ("del 28 al 3 de enero todos los días a las 9", "cada día a las 9:00, desde el lunes 28 de diciembre, hasta el domingo 3 de enero", "2026-12-28T09:00"),
+        ("desde el 2 hasta el 8 de marzo a las 9", "cada día a las 9:00, desde el martes 2 de marzo, hasta el lunes 8 de marzo", "2027-03-02T09:00"),
+        ("del lunes al viernes a las 9", "cada día a las 9:00, desde el lunes 28 de diciembre, hasta el viernes 1 de enero", "2026-12-28T09:00"),
+        ("del 20 al 28 de diciembre a las 9", "cada día a las 9:00, hasta el lunes 28 de diciembre", "2026-12-24T09:00"),
+        ("cada hora a partir de las 5", "cada hora en punto, desde hoy a las 17:00", "2026-12-23T17:00"),
+        ("cada 8 horas empezando mañana a las 9", "cada día a la 1:00, 9:00 y 17:00, desde el jueves 24 de diciembre a las 9:00", "2026-12-24T09:00"),
+        ("cada 20 minutos hasta las 8 de la tarde", "cada 20 minutos, hasta hoy a las 20:00", "2026-12-23T10:50"),
+        ("cada 8 horas a partir de las 9", "cada día a la 1:00, 9:00 y 17:00", "2026-12-23T17:00"),
+        ("cada 8 horas empezando a las 12", "cada día a las 4:00, 12:00 y 20:00, desde hoy a las 12:00", "2026-12-23T12:00"),
+        ("hoy cada media hora", "cada 30 minutos, solo hoy", "2026-12-23T11:00"),
+        ("mañana cada hora de 9 a 14", "cada hora, de 9:00 a 14:00, solo el jueves 24 de diciembre", "2026-12-24T09:00"),
+        # Varias horas, dichas de corrido
+        ("a las 9, 14 y 21 todos los días", "cada día a las 9:00, 14:00 y 21:00", "2026-12-23T14:00"),
+        ("todos los días a las 9:00 y 21:00", "cada día a las 9:00 y 21:00", "2026-12-23T21:00"),
+        ("todos los días a las 9 de la mañana y de la noche", "cada día a las 9:00 y 21:00", "2026-12-23T21:00"),
+        ("tres veces al día a las 9, 14 y 21", "cada día a las 9:00, 14:00 y 21:00", "2026-12-23T14:00"),
+        ("por las noches a las 10", "cada día a las 22:00", "2026-12-23T22:00"),
+        ("todos los días a las 8 y 20", "cada día a las 8:20", "2026-12-24T08:20"),
+        # Varios días del mes
+        ("los días 1 y 15 de cada mes a las 9", "los días 1 y 15 de cada mes a las 9:00", "2027-01-01T09:00"),
+        ("el 1 y el 15 de cada mes a las 9", "los días 1 y 15 de cada mes a las 9:00", "2027-01-01T09:00"),
+        ("el 1º de cada mes a las 9", "el día 1 de cada mes a las 9:00", "2027-01-01T09:00"),
+        ("cada mes el primer lunes a las 9", "el primer lunes de cada mes a las 9:00", "2027-01-04T09:00"),
+        ("el primer y tercer lunes de cada mes a las 9", "el primer lunes y el tercer lunes de cada mes a las 9:00", "2027-01-04T09:00"),
+        ("el primer y el último día de cada mes a las 9", "los días 1 y último de cada mes a las 9:00", "2026-12-31T09:00"),
+        ("de lunes a viernes y los domingos a las 9", "cada lunes, martes, miércoles, jueves, viernes y domingo a las 9:00", "2026-12-24T09:00"),
+        ("todos los días 24 a las 8 de la tarde", "el día 24 de cada mes a las 20:00", "2026-12-24T20:00"),
+        ("el último día laborable de cada mes a las 9", "el último día laborable de cada mes a las 9:00", "2026-12-31T09:00"),
+        ("el martes y el jueves de cada semana a las 9", "cada martes y jueves a las 9:00", "2026-12-24T09:00"),
+        ("los días laborables a las 9", "de lunes a viernes a las 9:00", "2026-12-24T09:00"),
+        # Dos tramos de horas
+        ("cada hora de 9 a 13 y de 16 a 19", "cada hora, de 9:00 a 13:00 y de 16:00 a 19:00", "2026-12-23T11:00"),
+        ("cada 30 minutos de 9 a 11 y de 16 a 18", "cada 30 minutos, de 9:00 a 10:30 y de 16:00 a 17:30", "2026-12-23T16:00"),
+        # Un número de veces
+        ("los próximos tres lunes a las 9", "cada lunes a las 9:00, hasta el lunes 11 de enero", "2026-12-28T09:00"),
+        ("tres lunes seguidos a las 9", "cada lunes a las 9:00, hasta el lunes 11 de enero", "2026-12-28T09:00"),
+        ("los próximos 3 miércoles a las 9", "cada miércoles a las 9:00, hasta el miércoles 13 de enero", "2026-12-30T09:00"),  # el de hoy ya ha pasado
+        ("los próximos 3 miércoles a las 20", "cada miércoles a las 20:00, hasta el miércoles 6 de enero", "2026-12-23T20:00"),
+        ("los dos próximos fines de semana a las 11", "cada sábado y domingo a las 11:00, hasta el domingo 3 de enero", "2026-12-26T11:00"),
+        # Lo que hay que recordar también puede sonar a fecha
+        ("todos los lunes a las 9 el informe de enero", "cada lunes a las 9:00", "2026-12-28T09:00"),
+        ("todos los días a las 9 puntuar mi ánimo del 1 al 10", "cada día a las 9:00", "2026-12-24T09:00"),
+        ("todos los días a las 9 la ropa de invierno", "cada día a las 9:00", "2026-12-24T09:00"),
+        ("cada 12 horas el informe del lunes", "cada día a las 10:30 y 22:30", "2026-12-23T22:30"),
+        # «Durante diez minutos» es lo que hay que hacer
+        ("todos los días a las 8 meditar durante diez minutos", "cada día a las 8:00", "2026-12-24T08:00"),
+    ],
+)
+def test_entiende_cuando_se_repite(phrase, expected, first_time, monkeypatch):
+    for place in ("jarvis.automations.graph.local_now", "jarvis.core.util.local_now"):  # «hoy» es el día de la frase
+        monkeypatch.setattr(place, lambda: NOW)
+    kind, config = trigger(understand(f"Recuérdame {phrase} llamar", NOW), NOW)
+    assert g.describe(g.Node(id="n1", type=kind, config=config)) == expected
+    assert at(g.upcoming(config, NOW)) == first_time
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "todos los días a las 9 y los domingos a las 11",
+        "de lunes a viernes a las 8 y los sábados a las 10",
+        "los lunes a las 9 y el 15 a las 10",
+        "mañana a las 9, 14 y 21",
+        "los días 5, 10 y 15 de enero a las 9",
+        "el 5, el 10 y el 15 de enero a las 9",
+    ],
+)
+def test_varios_avisos_distintos_no_se_mezclan_en_uno(phrase):
+    assert understand(f"Recuérdame llamar {phrase}", NOW) is None
+
+
+def test_el_dia_31_llega_tambien_en_los_meses_cortos():
+    def days(day: str, times: int, start=datetime(2027, 1, 20, tzinfo=local_tz())) -> list[str]:
+        found, moment = [], start
+        for _ in range(times):
+            moment = g.upcoming({"cron": f"0 9 {day} * *"}, moment)
+            found.append(f"{moment:%d/%m}")
+        return found
+
+    assert days("31", 5) == ["31/01", "28/02", "31/03", "30/04", "31/05"]
+    assert days("30", 4) == ["30/01", "28/02", "30/03", "30/04"]
+    assert days("15,30", 4) == ["30/01", "15/02", "28/02", "15/03"]
+    assert days("29", 2, datetime(2028, 2, 1, tzinfo=local_tz())) == ["29/02", "29/03"]  # bisiesto
+    assert days("28", 3) == ["28/01", "28/02", "28/03"] and days("28,29,30,31", 5) == ["28/01", "29/01", "30/01", "31/01", "28/02"]
+
+
+def test_cada_ocho_horas_durante_siete_dias_son_veintiuna_veces():
+    _, config = trigger(understand("Recuérdame la pastilla cada 8 horas durante 7 días", NOW), NOW)
+    times, moment = [], NOW
+    while moment := g.upcoming(config, moment):
+        times.append(moment)
+    assert len(times) == 21 and at(times[0]) == "2026-12-23T18:30" and at(times[-1]) == "2026-12-30T10:30"
+    _, config = trigger(understand("Recuérdame la pastilla cada 8 horas durante 7 días empezando mañana a las 9", NOW), NOW)
+    times, moment = [], NOW
+    while moment := g.upcoming(config, moment):
+        times.append(moment)
+    assert len(times) == 21 and at(times[0]) == "2026-12-24T09:00" and at(times[-1]) == config["until"] == "2026-12-31T01:00"
 
 
 def test_las_citas_se_cuentan_con_palabras():
@@ -218,7 +443,16 @@ def test_las_citas_se_cuentan_con_palabras():
     assert said("trigger.schedule", cron="0 9 * * 1-5") == "de lunes a viernes a las 9:00" and said("trigger.schedule", cron="0 20 * * *") == "cada día a las 20:00"
     assert said("trigger.schedule", cron="0 9 1 * *") == "el día 1 de cada mes a las 9:00" and said("trigger.schedule", cron="0 9 6 1 *") == "cada 6 de enero a las 9:00"
     assert said("trigger.schedule", cron="30 2,10,18 * * *") == "cada día a las 2:30, 10:30 y 18:30" and said("trigger.schedule", cron="0 * * * *") == "cada hora en punto"
-    assert "*/5 * * * *" in said("trigger.schedule", cron="*/5 * * * *")
+    assert said("trigger.schedule", cron="*/5 * * * *") == "cada 5 minutos" and said("trigger.schedule", cron="13,43 * * * *") == "cada 30 minutos"
+    assert said("trigger.schedule", cron="0 9 * * 2,0") == "cada martes y domingo a las 9:00" and said("trigger.schedule", cron="0 9 * * 5-7") == "de viernes a domingo a las 9:00"
+    assert said("trigger.schedule", cron="0 9 * * 5L") == "el último viernes de cada mes a las 9:00" and said("trigger.schedule", cron="0 9 L * *") == "el último día de cada mes a las 9:00"
+    assert said("trigger.schedule", cron="0 9,10,11,12 * * 1-5") == "cada hora, de 9:00 a 12:00, de lunes a viernes"
+    assert said("trigger.schedule", cron="0 9 1,15 * *") == "los días 1 y 15 de cada mes a las 9:00" and said("trigger.schedule", cron="0 9 31 * *") == "el día 31 (o el último) de cada mes a las 9:00"
+    for odd in ("5,10 * * * *", "0 9 1-7 * 1", "0 9-17 * * *", "0 9 L 2 *"):
+        assert said("trigger.schedule", cron=odd) == f"con el horario «{odd}»"
+    today = f"{local_now():%Y-%m-%d}"
+    assert said("trigger.schedule", cron="0 9 * * *", until=f"{today}T23:59") == "cada día a las 9:00, solo hoy"
+    assert said("trigger.schedule", cron="0 9 * * *", until=f"{today}T20:00") == "cada día a las 9:00, hasta hoy a las 20:00"
 
 
 # ── Una sola vez ─────────────────────────────────────────────────────
@@ -344,6 +578,82 @@ async def test_dos_horarios_en_un_flujo_conservan_cada_uno_su_hora(jarvis):
     assert [jarvis.automations._next[(automation, f"n{i}")].hour for i in (1, 2)] == [8, 20]
 
 
+def lasting(**config) -> dict:
+    return {
+        "nodes": [{"id": "n1", "type": "trigger.schedule", "config": config}, {"id": "n2", "type": "action.notify", "config": {"title": "La pastilla"}}],
+        "edges": [{"id": "e1", "source": "n1", "target": "n2"}],
+    }
+
+
+async def test_un_horario_con_final_se_apaga_tras_la_ultima_vez(jarvis):
+    now = local_now().replace(second=0, microsecond=0)
+    past = now - timedelta(minutes=1)
+    hourly = f"{past.minute} * * * *"  # la próxima, dentro de 59 minutos: ninguna salta por su cuenta durante la prueba
+    automation = add(jarvis, lasting(cron=hourly, until=at(now + timedelta(hours=5))))
+    assert jarvis.automations.get(automation)["next_run_at"] and jarvis.automations.tick() == 0
+    jarvis.db.update("automations", automation, {"next_run_at": iso(past)})
+    jarvis.automations.reload()
+    assert jarvis.automations.tick() == 1
+    await done(jarvis, automation)
+    assert jarvis.automations.get(automation)["enabled"], "aún le quedan"
+    # La última: estaba prevista para antes del final, y JARVIS llega más tarde.
+    jarvis.db.update("automations", automation, {"graph": dumps(lasting(cron=hourly, until=at(past))), "next_run_at": iso(past)})
+    jarvis.automations.reload()
+    assert jarvis.automations.tick() == 1 and jarvis.automations.tick() == 0, "llega tarde, pero una vez"
+    await done(jarvis, automation, 2)
+    ended = jarvis.automations.get(automation)
+    assert not ended["enabled"] and ended["next_run_at"] is None and len(notices(jarvis)) == 2
+
+
+async def test_en_la_hora_que_se_repite_en_octubre_no_salta_antes_de_tiempo(jarvis, monkeypatch):
+    if str(local_tz()) != "Europe/Madrid":
+        pytest.skip("la fecha del cambio de hora es la de España")
+    now = datetime(2027, 10, 31, 0, 59, tzinfo=UTC)  # las 2:59 de verano: un minuto después vuelven a ser las 2:00
+    for place in ("automations.graph.local_now", "automations.engine.local_now", "automations.engine.utcnow"):
+        monkeypatch.setattr(f"jarvis.{place}", lambda place=place: now if place.endswith("utcnow") else now.astimezone(local_tz()))
+    automation = add(jarvis, lasting(cron="29 * * * *", until="2027-10-31T05:00"))
+    assert jarvis.automations.tick() == 0 and jarvis.automations.get(automation)["next_run_at"] == "2027-10-31T01:29:00.000Z"
+    jarvis.automations.reload()
+    assert jarvis.automations.get(automation)["next_run_at"] == "2027-10-31T01:29:00.000Z"
+    now = datetime(2027, 10, 31, 1, 29, tzinfo=UTC)
+    assert jarvis.automations.tick() == 1 and jarvis.automations.get(automation)["next_run_at"] == "2027-10-31T02:29:00.000Z"
+    await done(jarvis, automation)
+
+
+async def test_un_horario_no_empieza_antes_de_su_fecha(jarvis):
+    start = (local_now() + timedelta(days=10)).replace(hour=0, minute=0, second=0, microsecond=0)
+    automation = add(jarvis, lasting(cron="0 9 * * *", since=at(start)))
+    assert parse_iso(jarvis.automations.get(automation)["next_run_at"]).astimezone(local_tz()) == start.replace(hour=9)
+    assert jarvis.automations.tick() == 0
+
+
+async def test_un_horario_ya_acabado_no_se_puede_activar(jarvis):
+    made = jarvis.automations.create(AutomationIn(name="Vieja", graph=g.Graph.model_validate(lasting(cron="0 9 * * *", until="2020-01-01T10:00"))))
+    with pytest.raises(Invalid, match="ya ha pasado"):
+        jarvis.automations.enable(made["id"])
+    twisted = g.Graph.model_validate(lasting(cron="0 9 * * 1", since="2030-01-01T00:00", until="2030-01-02T00:00"))
+    assert any("no salta nunca" in p["message"] for p in jarvis.automations.check(twisted))
+
+
+def test_al_modelo_se_le_dice_lo_que_falta_y_lo_que_no_se_puede():
+    def told(text: str) -> str:
+        return "\n".join(nudges(f"Recuérdame beber agua {text}", ["reminder_create"]))
+
+    assert "de lunes a sábado a las 9:00" in told("todos los días menos los domingos a las 9") and "Créalo ahora" in told("todos los días a las 9")
+    assert "no ha dicho de qué hora a qué hora" in told("cada hora durante el día") and "sin crear nada" in told("cada hora durante el día")
+    assert "no cada dos días" in told("cada dos días a las 9") and "propón lo más parecido" in told("cada dos días a las 9")
+    assert "ninguna vez" in told("todos los días a las 9 hasta hoy a las 0:01")
+
+
+async def test_un_recordatorio_con_final_lo_dice_y_uno_sin_ocasion_no_se_crea(jarvis, context):
+    day = local_now() + timedelta(days=5)
+    made = await use(jarvis, context, "reminder_create", text="El jarabe", time="09:00", repeat="daily", until=f"{day:%Y-%m-%d}")
+    assert made.ok and f"cada día a las 9:00, hasta el {human_day(day)}. El próximo, " in made.text, made.text
+    assert f"hasta el {human_day(day)}; el próximo" in (await use(jarvis, context, "reminders_list")).text
+    never = await use(jarvis, context, "reminder_create", text="Nada", time="09:00", repeat="daily", until="2020-01-01")
+    assert never.status == "error" and "ninguna vez" in never.text and len(jarvis.automations.list()) == 1
+
+
 async def test_un_aviso_repetido_llega_aunque_sea_tarde(jarvis):
     nodes = [{"id": "n1", "type": "trigger.schedule", "config": {"cron": "0 9 * * *"}}, {"id": "n2", "type": "action.notify", "config": {"title": "La pastilla"}}]
     automation = add(jarvis, {"nodes": nodes, "edges": [{"source": "n1", "target": "n2"}]})
@@ -410,6 +720,43 @@ async def test_si_el_modelo_se_equivoca_de_fecha_manda_tu_frase(jarvis, model):
     assert [a["graph"]["nodes"][0]["config"]["at"] for a in jarvis.automations.list()] == [f"{tomorrow:%Y-%m-%d}T09:00"]
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("Mejor a las 11", True),
+        ("Que sean tres horas", True),
+        ("No, el martes", True),
+        ("Gracias", False),
+        ("¿Qué tareas tengo mañana?", False),
+        ("Recuérdame también a las 5 regar", False),
+    ],
+)
+def test_distingue_cambiar_un_recordatorio_de_pedir_otro(text, expected):
+    made = {"role": "assistant", "content": "Creado.", "meta": dumps({"tools": [{"tool": "reminder_create", "status": "ok"}]})}
+    tools = ["reminder_create", "reminder_cancel"]
+    assert any("Quita el de antes" in n for n in nudges(text, tools, [made])) is expected
+    assert not any("Quita el de antes" in n for n in nudges(text, tools, [{**made, "meta": "{}"}]))
+
+
+async def test_al_cambiar_la_hora_avisa_de_que_queda_el_de_antes(jarvis, model):
+    bread = {"text": "Sacar el pan"}
+    model.on("Eres JARVIS", call("reminder_create", **bread, in_minutes=120), "Hecho.", call("reminder_create", **bread, in_minutes=180), "Cambiado.")
+    chat = jarvis.chat.create()["id"]
+    for text in ("Avísame dentro de dos horas de sacar el pan", "Que sean tres horas"):
+        sent = jarvis.chat.send(chat, text)
+        await asyncio.wait_for(jarvis.chat.wait(sent["run_id"]), 20)
+    told = [r.messages[-1].content for r in model.requests if not r.schema and r.messages[-1].role == "tool"]
+    assert "de antes" not in told[0] and "El de antes sigue programado: " in told[1] and "reminder_cancel" in told[1]
+
+
+async def test_dos_avisos_iguales_pedidos_a_la_vez_no_son_un_cambio(jarvis, model):
+    pill = {"text": "Tomar la pastilla", "repeat": "daily"}
+    model.on("Eres JARVIS", call("reminder_create", **pill, time="08:00"), call("reminder_create", **pill, time="20:30"), "Hecho.")
+    await say(jarvis, "Recuérdame todos los días a las 8 y a las 20:30 tomar la pastilla")
+    told = [r.messages[-1].content for r in model.requests if not r.schema and r.messages[-1].role == "tool"]
+    assert len(jarvis.automations.list()) == 2 and not any("de antes" in t for t in told)
+
+
 async def test_a_las_ocho_puede_ser_de_la_tarde_si_el_modelo_lo_entiende_asi(jarvis, model):
     day = local_now() + timedelta(days=2)
     said = f"Recuérdame el {day.day} de {MONTHS[day.month - 1]} a las 8 cenar con Ana"
@@ -448,7 +795,9 @@ def test_un_encargo_puede_llegar_en_varios_mensajes_y_se_da_por_acabado_al_crear
     assert talk(*asking[:3]) == "Recuérdame llamar a Ana, El lunes"
     assert talk("Recuérdame pagar", "No puedo.", "Gracias") == "" and talk("Hola", "¿Qué tal?", "A las 10") == ""
     assert talk("Recuérdame pagar mañana a las 9", "Hecho. ¿Algo más?", "Gracias", done=True) == "", "no es pedirlo otra vez"
-    assert talk("Recuérdame pagar mañana", "¿A qué hora?", "10:30") == "Recuérdame pagar mañana, a las 10:30"
+    assert talk("Recuérdame pagar", "¿Cuándo?", "En dos horas") == "Recuérdame pagar, En dos horas"
+    assert talk("Recuérdame pagar mañana", "¿A qué hora?", "10 y media") == "Recuérdame pagar mañana, a las 10 y media"
+    assert understand(talk("Recuérdame pagar mañana", "¿A qué hora?", "10:30"), NOW).arguments() == "date=2026-12-24, time=10:30"
     assert talk("Recuérdame pagar", "¿Cuándo?", "10 de enero") == "Recuérdame pagar, 10 de enero"
     for other in ("Déjalo", "¿Qué tareas tengo hoy?", "Cuando quieras"):
         assert talk("Recuérdame pagar", "¿A qué hora?", other) == "", "ha cambiado de tema"

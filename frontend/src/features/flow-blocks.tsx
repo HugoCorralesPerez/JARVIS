@@ -22,8 +22,8 @@ import {
 } from 'lucide-react'
 import { createContext, useContext, useRef, useState } from 'react'
 import { useApi } from '../lib/data'
-import { type CronMode, readCron, writeCron } from '../lib/cron'
-import { duration, isoDay, moment, schedule } from '../lib/format'
+import { type CronMode, readCron, toggleDay, writeCron } from '../lib/cron'
+import { duration, isoDay, limits, moment, schedule } from '../lib/format'
 import type { Agent, Doc, Graph, GraphNode, Project, Tool } from '../lib/types'
 import { Area, Button, Field, IconButton, Input, Item, Popover, Segmented, Select, Switch } from '../ui'
 
@@ -97,7 +97,7 @@ export function summary(type: string, c: Config, info: FlowInfo): string {
     case 'trigger.manual':
       return 'Al pulsar Ejecutar'
     case 'trigger.schedule':
-      return schedule(c.cron ?? '')
+      return schedule(c.cron ?? '') + limits(c.since, c.until)
     case 'trigger.once':
       return c.at ? `El ${moment(c.at)}` : ''
     case 'trigger.document':
@@ -231,10 +231,20 @@ interface FormProps {
   set: (change: Config) => void
   vars: [string, string][]
 }
-const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'].map((label, i) => ({ value: String(i), label }))
+const WEEKDAYS = [
+  ['1', 'L', 'Lunes'],
+  ['2', 'M', 'Martes'],
+  ['3', 'X', 'Miércoles'],
+  ['4', 'J', 'Jueves'],
+  ['5', 'V', 'Viernes'],
+  ['6', 'S', 'Sábado'],
+  ['0', 'D', 'Domingo'],
+] as const
 
 function ScheduleForm({ node, set }: FormProps) {
   const [parts, setParts] = useState(() => readCron(node.config.cron ?? '0 9 * * *'))
+  const { since = '', until = '' } = node.config
+  const over = !!until && new Date(until) < new Date()
   const change = (next: Partial<typeof parts>) => {
     const merged = { ...parts, ...next }
     if (next.mode === 'custom') merged.text = writeCron(parts)
@@ -255,7 +265,7 @@ function ScheduleForm({ node, set }: FormProps) {
           options={[
             { value: 'day', label: 'Cada día' },
             { value: 'weekdays', label: 'De lunes a viernes' },
-            { value: 'week', label: 'Cada semana' },
+            { value: 'week', label: 'Ciertos días de la semana' },
             { value: 'month', label: 'Cada mes' },
             { value: 'hour', label: 'Cada hora' },
             { value: 'minutes', label: 'Cada pocos minutos' },
@@ -264,12 +274,18 @@ function ScheduleForm({ node, set }: FormProps) {
         />
       </Field>
       {parts.mode === 'week' && (
-        <Field label="Día">
-          <Select value={parts.weekday} onChange={(weekday) => change({ weekday })} options={[...WEEKDAYS.slice(1), WEEKDAYS[0]!]} />
+        <Field label="Días" group>
+          <div className="week">
+            {WEEKDAYS.map(([value, letter, name]) => (
+              <button key={value} type="button" className="chip" aria-label={name} title={name} aria-pressed={parts.weekday.split(',').includes(value)} onClick={() => change({ weekday: toggleDay(parts.weekday, value) })}>
+                {letter}
+              </button>
+            ))}
+          </div>
         </Field>
       )}
       {parts.mode === 'month' && (
-        <Field label="Día del mes" hint={Number(parts.day) > 28 ? 'Los meses que no tengan ese día se saltan.' : undefined}>
+        <Field label="Día del mes" hint={Number(parts.day) > 28 ? 'En los meses más cortos, el último día.' : undefined}>
           <Input type="number" min={1} max={31} value={parts.day} onChange={(e) => change({ day: String(Math.min(31, Math.max(1, Number(e.target.value) || 1))) })} />
         </Field>
       )}
@@ -289,7 +305,20 @@ function ScheduleForm({ node, set }: FormProps) {
           <Input className="mono" value={parts.text} onChange={(e) => change({ text: e.target.value })} />
         </Field>
       )}
-      <p className="small soft">{schedule(writeCron(parts))}. Si el Mac estaba dormido, se ejecuta al despertar cuando el retraso es de menos de dos horas.</p>
+      <details className="more" open={!!(since || until)}>
+        <summary>Con principio o final</summary>
+        <div className="stack" style={{ gap: 14, paddingTop: 8 }}>
+          <Field label="Desde">
+            <Input type="datetime-local" max="2099-12-31T23:59" value={since} onChange={(e) => set({ since: e.target.value })} />
+          </Field>
+          <Field label="Hasta" hint="Después de la última vez, el flujo se apaga solo." error={over ? 'Esa fecha ya ha pasado.' : undefined}>
+            <Input type="datetime-local" max="2099-12-31T23:59" value={until} onChange={(e) => set({ until: e.target.value })} />
+          </Field>
+        </div>
+      </details>
+      <p className="small soft">
+        {schedule(writeCron(parts)) + limits(since, until)}. Si el Mac estaba dormido, se ejecuta al despertar cuando el retraso es de menos de dos horas.
+      </p>
     </>
   )
 }

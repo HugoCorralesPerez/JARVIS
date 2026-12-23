@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
+from itertools import islice, pairwise
 from typing import Any, Literal
 
 from cronsim import CronSim, CronSimError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from ..core.errors import Invalid, explain
-from ..core.util import MONTHS, WEEKDAYS, human_moment, human_time, local_now, local_tz, strip_accents
+from ..core.util import MONTHS, WEEKDAYS, human_day, human_moment, human_time, local_now, local_tz, strip_accents
 from ..projects.schedule import topological
 from ..projects.service import Priority
 
@@ -44,6 +45,8 @@ class Manual(Config):
 
 class Schedule(Config):
     cron: str = Field("0 9 * * *", max_length=100)
+    since: str = Field("", description="No salta antes de este momento. Vacío: desde ya", max_length=40)
+    until: str = Field("", description="No salta después de este momento. Vacío: no se acaba", max_length=40)
 
     @field_validator("cron")
     @classmethod
@@ -54,6 +57,17 @@ class Schedule(Config):
             raise ValueError("Horario no válido: usa el formato «minuto hora día mes día-semana»") from None
         return value
 
+    @field_validator("since", "until")
+    @classmethod
+    def _bound(cls, value: str) -> str:
+        return f"{clock(value):%Y-%m-%dT%H:%M}" if value else ""
+
+    @model_validator(mode="after")
+    def _some_time(self) -> Schedule:
+        if self.since and self.until and upcoming(self.model_dump(), clock(self.since) - timedelta(minutes=1)) is None:
+            raise ValueError("Entre esas dos fechas no salta nunca")
+        return self
+
 
 def clock(value: str) -> datetime:
     """Una cita escrita en la hora del reloj del usuario: «2026-12-24T09:00»."""
@@ -63,7 +77,9 @@ def clock(value: str) -> datetime:
         moment = datetime.fromisoformat(value)
     except ValueError:
         raise ValueError("Escribe el día y la hora") from None
-    return (moment if moment.tzinfo else moment.replace(tzinfo=local_tz())).astimezone(local_tz()).replace(second=0, microsecond=0)
+    # Pasar por UTC corrige una hora que no existe: las 2:30 de la noche en que se adelanta el reloj son las 3:30.
+    exact = (moment if moment.tzinfo else moment.replace(tzinfo=local_tz())).astimezone(UTC)
+    return exact.astimezone(local_tz()).replace(second=0, microsecond=0)
 
 
 class Once(Config):
@@ -336,6 +352,8 @@ FIELD_NAMES = {
     "event": "suceso",
     "cron": "horario",
     "at": "día y hora",
+    "since": "desde",
+    "until": "hasta",
 }
 
 
@@ -454,35 +472,111 @@ def compare(left: Any, op: str, right: Any) -> bool:
     raise Invalid(f"Comparación desconocida: {op}")
 
 
-def next_time(cron: str, after: datetime | None = None) -> datetime:
-    return next(CronSim(cron, after or local_now()))
+def upcoming(config: dict[str, Any], after: datetime | None = None) -> datetime | None:
+    """La próxima vez que salta un horario, dentro de sus fechas. `None` si ya no queda ninguna."""
+    # Se compara en UTC: en la hora que se repite en octubre, «las 2:29» pueden ir después de «las 2:59».
+    after = (after or local_now()).astimezone(UTC)
+    if since := config.get("since"):
+        after = max(after, clock(since).astimezone(UTC) - timedelta(minutes=1))
+    after = after.astimezone(local_tz())
+    moment = min(m for m in (next(CronSim(config["cron"], after)), _month_end(config["cron"], after)) if m)
+    until = config.get("until")
+    return None if until and moment.astimezone(UTC) > clock(until).astimezone(UTC) else moment
+
+
+def _month_end(cron: str, after: datetime) -> datetime | None:
+    """«El día 31 de cada mes», en los meses que no llegan, es el último. Si no, habría meses sin aviso."""
+    minute, hour, day, *rest = cron.split()
+    days = {int(d) for d in day.split(",")} if re.fullmatch(r"\d+(,\d+)*", day) else {0}
+    if rest != ["*", "*"] or max(days) < 29:
+        return None
+    ends = islice(CronSim(f"{minute} {hour} L * *", after), 5000)
+    return next((end for end in ends if end.day < max(days) and end.day not in days), None)
 
 
 def describe(node: Node) -> str:
-    """Cuándo salta un disparador de hora, con palabras: «jueves 24 de diciembre a las 9:00», «cada lunes a las 9:00»."""
+    """Cuándo salta un disparador de hora, con palabras: «jueves 24 de diciembre a las 9:00», «cada martes y jueves a las 19:00»."""
     if node.type == "trigger.once":
         moment = clock(node.config["at"])
         near = {0: "hoy, ", 1: "mañana, "}.get((moment.date() - local_now().date()).days, "")
         return near + human_moment(moment)
-    cron = node.config["cron"]
-    minute, hour, day, month, weekday = cron.split()
-    first, *more = (
-        [human_time(int(h), int(minute)) for h in hour.split(",")] if minute.isdigit() and re.fullmatch(r"[\d,]+", hour) else [""]
-    )
-    at = " y ".join([", ".join([first, *(h.split()[-1] for h in more[:-1])]), more[-1].split()[-1]]) if more else first
-    if minute.isdigit() and (hour, day, month, weekday) == ("*", "*", "*", "*"):
-        return "cada hora" + (f", en el minuto {int(minute)}" if int(minute) else " en punto")
-    match (day.isdigit(), month.isdigit(), weekday):
-        case _ if not at:
-            return f"con el horario «{cron}»"
-        case (False, False, "*") if day == month == "*":
-            return f"cada día {at}"
-        case (False, False, "1-5") if day == month == "*":
-            return f"de lunes a viernes {at}"
-        case (False, False, _) if day == month == "*" and weekday.isdigit():
-            return f"cada {WEEKDAYS[int(weekday) - 1]} {at}"  # en cron, 0 y 7 son domingo
-        case (True, False, "*") if month == "*":
-            return f"el día {day} de cada mes {at}"
-        case (True, True, "*"):
-            return f"cada {day} de {MONTHS[int(month) - 1]} {at}"
-    return f"con el horario «{cron}»"
+    minute, hour, *rest = node.config["cron"].split()
+    days, times = _which_days(*rest), _what_times(minute, hour)
+    if not days or not times:
+        text = f"con el horario «{node.config['cron']}»"
+    elif times.startswith("cada"):
+        text = times if days == "cada día" else f"{times}, {days}"
+    else:
+        text = f"{days} {times}"
+    return text + _limits(node.config.get("since") or "", node.config.get("until") or "")
+
+
+def _limits(since: str, until: str) -> str:
+    """«, desde el lunes 28 de diciembre, hasta el domingo 3 de enero a las 10:30». La hora, solo si no es el día entero."""
+
+    def day(moment: datetime) -> str:
+        return "hoy" if moment.date() == local_now().date() else f"el {human_day(moment)}"
+
+    if until.endswith("23:59") and (since[:10] or f"{local_now():%Y-%m-%d}") == until[:10] and since[11:] in ("", "00:00"):
+        return f", solo {day(clock(until))}"
+    text = ""
+    for word, value, whole_day in (("desde", since, "00:00"), ("hasta", until, "23:59")):
+        if value:
+            moment = clock(value)
+            text += f", {word} {day(moment)}" + ("" if value.endswith(whole_day) else f" {human_time(moment.hour, moment.minute)}")
+    return text
+
+
+def _which_days(day: str, month: str, weekday: str) -> str:
+    """«* * 2,4» → «cada martes y jueves». Vacío si no se sabe decir con palabras."""
+    if weekday == "*" and month == "*":
+        if known := {"*": "cada día", "L": "el último día de cada mes", "LW": "el último día laborable de cada mes"}.get(day):
+            return known
+        if not re.fullmatch(r"\d+(,\d+)*(,L)?", day):
+            return ""
+        numbers = ["último" if n == "L" else n for n in day.split(",")]
+        short = " (o el último)" if any(n in numbers for n in ("29", "30", "31")) and "último" not in numbers else ""
+        return f"{'los días' if len(numbers) > 1 else 'el día'} {_together(numbers)}{short} de cada mes"
+    if weekday == "*":
+        return f"cada {day} de {MONTHS[int(month) - 1]}" if day.isdigit() and month.isdigit() else ""
+    if day != "*" or month != "*":
+        return ""
+    if re.fullmatch(r"[0-7](,[0-7])*", weekday):  # en cron, 0 y 7 son domingo
+        return f"cada {_together([WEEKDAYS[n] for n in sorted({(int(d) - 1) % 7 for d in weekday.split(',')})])}"
+    if found := re.fullmatch(r"([0-7])-([0-7])", weekday):
+        return " a ".join(["de " + WEEKDAYS[(int(found[1]) - 1) % 7], WEEKDAYS[(int(found[2]) - 1) % 7]])
+    if not re.fullmatch(r"[0-7](#[1-5]|L)(,[0-7](#[1-5]|L))*", weekday):
+        return ""
+    order = {"1": "primer", "2": "segundo", "3": "tercer", "4": "cuarto", "5": "quinto", "L": "último"}
+    return f"{_together([f'el {order[d[-1]]} {WEEKDAYS[(int(d[0]) - 1) % 7]}' for d in weekday.split(',')])} de cada mes"
+
+
+def _what_times(minute: str, hour: str) -> str:
+    """«0» y «9,18» → «a las 9:00 y 18:00»; «*/15» y «*» → «cada 15 minutos»."""
+    hours = [int(h) for h in hour.split(",")] if re.fullmatch(r"\d+(,\d+)*", hour) else []
+    if step := re.fullmatch(r"\*(?:/(\d+))?", minute):
+        minutes = list(range(0, 60, max(1, int(step[1] or 1))))
+    else:
+        minutes = [int(m) for m in minute.split(",")] if re.fullmatch(r"\d+(,\d+)*", minute) else []
+    if not minutes or not (hours or hour == "*"):
+        return ""
+    # «De 9 a 13 y de 16 a 19»: cada tramo de horas seguidas, con su principio y su final.
+    starts = [i for i, h in enumerate(hours) if not i or h != hours[i - 1] + 1]
+    spans = [hours[a:b] for a, b in pairwise([*starts, len(hours)])]
+    ranges = " y ".join(f"de {s[0]}:{minutes[0]:02} a {s[-1]}:{minutes[-1]:02}" for s in spans)
+    if len(minutes) == 1:
+        if not hours:
+            return "cada hora" + (f", en el minuto {minutes[0]}" if minutes[0] else " en punto")
+        if len(hours) > 3 and all(len(s) > 2 for s in spans):
+            return f"cada hora, {ranges}"
+        first, *more = hours
+        return _together([human_time(first, minutes[0]), *(f"{h}:{minutes[0]:02}" for h in more)])
+    gap = minutes[1] - minutes[0]
+    if minutes != list(range(minutes[0], 60, gap)) or minutes[0] >= gap:
+        return ""
+    every = f"cada {gap} minutos" if gap > 1 else "cada minuto"
+    return f"{every}, {ranges}" if hours else every
+
+
+def _together(words: list[str]) -> str:
+    return " y ".join(part for part in (", ".join(words[:-1]), words[-1]) if part)

@@ -10,7 +10,7 @@ Primera versión completa.
 
 **Equipo.** Siete agentes y misiones con planificación, dependencias, comprobaciones, auditoría, correcciones, pausa y continuación tras un apagón.
 
-**Organización.** Proyectos con cinco vistas y calendario calculado. Automatizaciones con 15 bloques, constructor visual y siete plantillas. Recordatorios desde el chat: «recuérdame llamar al gestor mañana a las 9».
+**Organización.** Proyectos con cinco vistas y calendario calculado. Automatizaciones con 15 bloques, constructor visual y siete plantillas. Recordatorios desde el chat, de una vez o repetidos, con principio y final: «recuérdame la pastilla cada 8 horas durante 7 días».
 
 **Voz.** Dictado y lectura en local, siempre a petición.
 
@@ -27,6 +27,10 @@ Primera versión completa.
 - Al guardar un recuerdo, el modelo añadía detalles que nadie había dicho. Esos recuerdos quedan como propuesta.
 - Un recuerdo dado por viejo se puede recuperar.
 - Al pedir un recordatorio, el modelo se equivocaba de fecha en una de cada cuatro frases. Ahora la calcula el programa.
+- Algunas frases se entendían a medias y sin avisar: «todos los días menos los domingos» quedaba en solo los domingos, y «lunes a las 9», sin «el», en hoy. Ahora, lo que no se entiende se pregunta o se dice.
+- «El día 31 de cada mes» se saltaba los meses cortos. Ahora suena el último día.
+- En la hora que se repite en octubre, un horario «cada hora» podía saltar antes de tiempo.
+- El Programador se atascaba al corregir un archivo si no copiaba el fragmento con los espacios exactos. Ahora se admite, se le enseña el texto real y los errores de sintaxis se dicen al escribir.
 - Si una herramienta fallaba, el modelo podía dar el encargo por hecho. Ahora se le dice sin rodeos y, si aun así falla, el chat lo señala debajo de la respuesta.
 - El modelo citaba fuentes que no existían y llamaba «JARVIS» al usuario. Las dos cosas se eliminan del texto.
 - Algunas conversaciones recibían un título que no tenía que ver. El nombre se pide ahora aparte y, si no comparte ninguna palabra con tu mensaje, se usa tu mensaje.

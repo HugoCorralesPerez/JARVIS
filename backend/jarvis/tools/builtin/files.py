@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import difflib
 import json
+import re
 import shutil
 import sys
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +51,7 @@ class WriteArgs(BaseModel):
 
 class EditArgs(BaseModel):
     path: str
-    find: str = Field(description="Fragmento exacto que existe en el archivo", min_length=1)
+    find: str = Field(description="Fragmento copiado del archivo, lo más corto posible", min_length=1)
     replace: str = Field(description="Texto que lo sustituye")
 
 
@@ -142,13 +144,85 @@ def write_preview(ctx: ToolContext, args: WriteArgs) -> dict[str, Any]:
 
 
 def _replaced(path: Path, args: EditArgs) -> tuple[str, str]:
+    """El archivo antes y después del cambio. Los espacios pueden no coincidir; si el fragmento no está, se enseña lo más parecido."""
     before = read_text(path)
+    lines, find, new = before.split("\n"), args.find, args.replace
+    while find.startswith("\n"):
+        find, new = find[1:], new.removeprefix("\n")
+    while find.endswith("\n"):
+        find, new = find[:-1], new.removesuffix("\n")
+    wanted = find.split("\n")
+    key = [line.strip() for line in wanted]
+    places = [i for i in range(len(lines) - len(key) + 1) if [line.strip() for line in lines[i : i + len(key)]] == key] if any(key) else []
     count = before.count(args.find)
-    if count == 0:
-        raise NotFound(f"Ese fragmento no aparece en {path.name}. Lee el archivo y copia el texto exacto")
-    if count > 1:
-        raise Conflict(f"El fragmento aparece {count} veces en {path.name}: incluye más contexto para que sea único")
-    return before, before.replace(args.find, args.replace, 1)
+    if max(count, len(places)) > 1:
+        raise Conflict(f"El fragmento aparece {max(count, len(places))} veces en {path.name}: incluye más contexto para que sea único")
+    if places:  # líneas enteras: el texto nuevo toma el sangrado del archivo
+        start, end = places[0], places[0] + len(key)
+        options = ["\n".join([*lines[:start], *text, *lines[end:]]) for text in _indented(new, wanted, lines[start:end])]
+    elif count:
+        margin = before[before.rfind("\n", 0, before.index(args.find)) + 1 : before.index(args.find)]
+        options = [
+            before.replace(args.find, text, 1) for text in (new, re.sub(r"\n(?=[^\n])", "\n" + margin, new) if not margin.strip() else new)
+        ]
+    else:
+        raise NotFound(_closest(path.name, lines, key))
+    return before, next((option for option in options if not _mistakes(path, option)), options[0])
+
+
+def _indented(new: str, wanted: list[str], found: list[str]) -> list[list[str]]:
+    """Las líneas nuevas, con el sangrado que tiene el archivo. Primero, la manera más probable de colocarlas."""
+    if not new:
+        return [[]]
+    margins = [
+        tuple(line[: len(line) - len(line.lstrip())] for line in pair) for pair in zip(found, wanted, strict=True) if pair[1].strip()
+    ]
+    (has, thought), others = margins[0], margins[1:]
+    lines, ending = new.split("\n"), "\r" if found[-1].endswith("\r") else ""
+    all_moved = [has + line.removeprefix(thought) if line.strip() else line for line in lines]
+    only_first = [has + lines[0].lstrip(), *lines[1:]]
+    # ¿Las demás líneas ya traen su sangrado? Lo dice el fragmento y, si es de una sola línea, el texto nuevo.
+    settled = all(there == given for there, given in others) if others else all(line.startswith(has) for line in lines[1:] if line.strip())
+    apart = not others and re.search(r"\n\s*\n\S", new)  # «return suma», y debajo otra función
+    versions = [lines] if has == thought else [only_first, all_moved] if settled or apart else [all_moved, only_first]
+    return [[line + ending for line in version] for version in versions]
+
+
+def _closest(name: str, lines: list[str], key: list[str]) -> str:
+    """Por qué no se ha cambiado nada, con el texto real a la vista: así no hace falta volver a leer el archivo."""
+    lines = lines[:-1] if lines[-1] == "" else lines
+    wanted, size = "\n".join(key), len(key)
+
+    def likeness(start: int) -> float:
+        return difflib.SequenceMatcher(
+            None, "\n".join(line.strip() for line in lines[start : start + size]), wanted, autojunk=False
+        ).ratio()
+
+    problem = f"Ese fragmento no aparece en {name} y no se ha cambiado nada."
+    if len(lines) > 2000 or len(wanted) > 4000:
+        return f"{problem} Lee el archivo y copia el texto exacto"
+    best = max(range(max(1, len(lines) - size + 1)), key=likeness)
+    if likeness(best) < 0.6:
+        best, size = 0, min(len(lines), 60)
+    shown = clip("\n".join(lines[best : best + size]), 3000)
+    return f"{problem} Líneas {best + 1} a {best + size}, tal como están:\n{shown}\nCopia de ahí el fragmento, o escribe el archivo entero con files_write"
+
+
+def _mistakes(path: Path, content: str) -> str:
+    """Un error de escritura se dice al momento, sin esperar a ejecutar nada."""
+    if len(content) > 200_000:
+        return ""
+    try:
+        if path.suffix == ".py":
+            with warnings.catch_warnings(action="ignore"):
+                compile(content, path.name, "exec", dont_inherit=True)  # solo lo analiza: no se ejecuta
+        elif path.suffix == ".json":
+            json.loads(content)
+    except SyntaxError as error:
+        return f"\nATENCIÓN: no es Python válido. Línea {error.lineno}: {error.msg}: {(error.text or '').strip()[:120]}\nCorrígelo antes de seguir"
+    except (ValueError, RecursionError, MemoryError) as error:
+        return f"\nATENCIÓN: no se puede leer como {path.suffix[1:]}: {str(error)[:160]}\nCorrígelo antes de seguir"
+    return ""
 
 
 def edit_preview(ctx: ToolContext, args: EditArgs) -> dict[str, Any]:
@@ -173,7 +247,8 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
     existed = path.exists()
     artifact = save(ctx, path, args.content)
     lines = args.content.count("\n") + 1
-    return ToolResult(f"{'Actualizado' if existed else 'Creado'} {ctx.workspace.display(path)} ({lines} líneas)", {"artifact": artifact})
+    done = f"{'Actualizado' if existed else 'Creado'} {ctx.workspace.display(path)} ({lines} líneas)"
+    return ToolResult(done + _mistakes(path, args.content), {"artifact": artifact})
 
 
 async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
@@ -181,7 +256,7 @@ async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     path = ctx.workspace.existing(args.path)
     _, after = _replaced(path, args)
     artifact = save(ctx, path, after)
-    return ToolResult(f"Modificado {ctx.workspace.display(path)}", {"artifact": artifact})
+    return ToolResult(f"Modificado {ctx.workspace.display(path)}{_mistakes(path, after)}", {"artifact": artifact})
 
 
 def delete_preview(ctx: ToolContext, args: DeleteArgs) -> dict[str, Any]:

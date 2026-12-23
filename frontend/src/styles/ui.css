@@ -235,6 +235,17 @@ button.chip[aria-pressed='true'] {
   color: #fff;
 }
 
+.week {
+  display: flex;
+  gap: 5px;
+  & .chip {
+    flex: 1;
+    justify-content: center;
+    height: 32px;
+    padding: 0;
+  }
+}
+
 /* ── Formularios ───────────────────────────────────────────────────── */
 .field {
   display: grid;

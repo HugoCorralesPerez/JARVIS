@@ -22,7 +22,7 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | Misiones | `test_missions.py` | Dependencias, correcciones del auditor, cambio de agente, límites, pausa, cancelación y **continuar tras un apagón** |
 | Chat | `test_chat.py` | Herramientas, contexto, resumen de conversaciones largas, errores del modelo |
 | Automatizaciones | `test_automations.py` | Horarios, sucesos, condiciones, reintentos, bucles, permisos previos, continuar tras un fallo |
-| Recordatorios | `test_reminders.py` | Más de setenta formas de decir cuándo, lo que falta por decir, fechas pasadas, avisos atrasados y un modelo que copia mal la fecha |
+| Recordatorios | `test_reminders.py` | Más de doscientas formas de decir cuándo, lo que falta por decir, repeticiones con final, cambios de hora, avisos atrasados y un modelo que copia mal la fecha |
 | Proyectos | `test_projects.py` | Dependencias circulares, camino crítico, retrasos, informes |
 | Herramientas | `test_tools.py` | Cada una, con datos reales y con entradas hostiles |
 | Modelos | `test_llm.py` | Reintentos, formatos no válidos, descargas que se cortan y continúan, límite de gasto externo |
