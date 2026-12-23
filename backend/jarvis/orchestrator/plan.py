@@ -286,6 +286,71 @@ def _claims(output: str, name: str) -> bool:
     return False
 
 
+# Bibliotecas que un modelo da por usadas porque la investigación las recomendaba: cómo se citan y qué las delata en el código.
+LIBRARIES = {
+    "fastapi": "fastapi",
+    "flask": "flask",
+    "django": "django",
+    "streamlit": "streamlit",
+    "sqlalchemy": "sqlalchemy",
+    "postgresql": "psycopg|asyncpg|postgres",
+    "mysql": "mysql",
+    "mongodb": "mongo",
+    "react": "react",
+    "next.js": r"\bnext\b",
+    "angular": "angular",
+    "vue": r"\bvue\b",
+}
+_LIBRARY = rf"\b({'|'.join(map(re.escape, LIBRARIES))})\b"
+_MADE = r"(?:desarrollad|implementad|constru[ií]d|hech|cread|escrit|programad)[oa]s?"
+USES = re.compile(
+    rf"(?i)\b(?:us[aó]|utiliz[aó]|{_MADE}\s+(?:con|en|sobre|usando|mediante)|(?:he|hemos|han?)\s+{_MADE}\b[^.;\n]{{0,60}}?\bcon)\b"
+    rf"[^.;\n]{{0,40}}?{_LIBRARY}"
+)
+PROGRAM = re.compile(r"(?i)\b(?:prototipo|programa|aplicaci[oó]n|app|backend|servidor|[\w-]+\.(?:py|js|html))\b")
+# «Sin Flask», «en producción se usaría React», «inspirado en Django»: habla de ella, pero no dice que esté.
+HEDGED = re.compile(
+    r"(?i)\b(?:sin|no|ni|aunque|en (?:lugar|vez) de|podr|futur|migra|sustitu|recomend|inspir|similar|equivalent|estilo|producci)"
+)
+
+
+def _code(files: Iterable[Path]) -> str:
+    """Lo que hacen los programas, sin lo que cuentan de sí mismos en descripciones y comentarios."""
+    parts = []
+    for file in files:
+        if file.suffix not in (".py", ".js", ".mjs", ".ts", ".jsx", ".tsx", ".html"):
+            continue
+        text = file.read_text(encoding="utf-8", errors="replace")[:200_000]
+        if file.suffix == ".py":
+            try:
+                tree = ast.parse(text)
+            except (SyntaxError, ValueError):
+                continue
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node):
+                    node.body = node.body[1:] or [ast.Pass()]
+            text = ast.unparse(tree)
+        parts.append(text)
+    return "\n".join(parts)
+
+
+def _about(source: str) -> str:
+    """La descripción con la que empieza un programa."""
+    try:
+        return ast.get_docstring(ast.parse(source)) or ""
+    except (SyntaxError, ValueError):
+        return ""
+
+
+def _unused(text: str, code: str, *, own: bool = False) -> list[str]:
+    """Bibliotecas que el texto dice que el programa usa y no usa. `own`: es la descripción del propio programa."""
+    names: list[str] = []
+    for line in re.split(r"(?<=[.;])\s+|\n", text):
+        if not HEDGED.search(line) and (own or PROGRAM.search(line)):
+            names += re.findall(f"(?i){_LIBRARY}", line) if own else USES.findall(line)
+    return [name for name in dict.fromkeys(names) if not re.search(LIBRARIES[name.lower()], code, re.I)]
+
+
 def verify(
     root: Path, files: list[Path], deliverable: str, output: str, artifacts: list[dict[str, Any]], calls: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -339,6 +404,15 @@ def verify(
             else "los ha generado un programa al azar y se presentan como reales: di que son simulados o quítalos"
         )
         check("Dice que los datos son simulados", not said, said, sure=False)
+    if code := _code(files):
+        told = {"La respuesta": _unused(output, code)}
+        for path in [f for f in files if f.name in produced and f.suffix in (".py", ".md")]:
+            text = path.read_text(encoding="utf-8", errors="replace")[:200_000]
+            told[path.name] = _unused(_about(text) if path.suffix == ".py" else text, code, own=path.suffix == ".py")
+        for name, libraries in told.items():
+            if libraries:
+                fix = "el código no lo usa. Corrige esa frase, no el programa"
+                check(f"{name} dice que el programa usa {' y '.join(libraries)}", False, fix, sure=False)
     if HOLLOW.fullmatch(output) and not artifacts:
         check(ANSWER, False, "la respuesta está vacía o no dice nada")
     return checks

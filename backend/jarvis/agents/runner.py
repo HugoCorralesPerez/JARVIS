@@ -319,6 +319,9 @@ class AgentRunner:
             outcome = await control.guard(self._executor.execute(call, ctx), interruptible=lambda: asking)
         finally:
             ctx.on_wait = notify
+        if outcome.ok and tool and tool.level in (1, 2):  # algo ha cambiado: volver a mirarlo o a probarlo ya no es repetirse
+            for other in [s for s in repeats if s != signature]:
+                del repeats[other]
         duration = self._db.value("SELECT duration_ms FROM tool_calls WHERE id = ?", (outcome.call_id,)) or 0
         control.charge_tool(duration)
         self.step(

@@ -10,7 +10,7 @@ from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
 from jarvis.core.settings import PartialProfile
 from jarvis.llm.base import Completion, Message, ToolCall
-from jarvis.orchestrator.plan import as_document
+from jarvis.orchestrator.plan import _unused, as_document
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -249,6 +249,52 @@ def test_solo_pasa_por_documento_lo_que_lo_es():
         "# Uno\n\n## Dos\n\n## Tres\n\nPor escribir.",
     ):
         assert as_document(text, "a.md") is None, text[-80:]
+
+
+async def test_repetir_se_frena_salvo_que_algo_haya_cambiado(jarvis, model):
+    """El freno impedía al Programador volver a pasar sus pruebas después de corregir el código, y lo daba por atascado."""
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    check = "from suma import suma\n\ndef test_suma():\n    assert suma(2, 3) == 5\n"
+    fixes = [turn for old, new in ("-*", "*/", "/+") for turn in (call("files_edit", path="suma.py", find=f"a {old} b", replace=f"a {new} b"), call("tests_run"))]
+    model.on("Eres el Programador", call("files_write", path="suma.py", content="def suma(a, b):\n    return a - b\n"),
+             call("files_write", path="test_suma.py", content=check), call("tests_run"), *fixes, "Hecho: suma.py funciona.")
+    run = await finish(jarvis, jarvis.missions.assign("coder", "Escribe suma.py con sus pruebas")["id"])
+    ran = "SELECT count(*) FROM tool_calls WHERE tool = 'tests_run' AND run_id = ?"
+    assert run["status"] == "completed" and jarvis.db.value(ran, (run["id"],)) == 4, run["error"]
+    model.on("Eres el Programador", *[call("tests_run")] * 9, "No avanzo.")
+    stuck = await finish(jarvis, jarvis.missions.assign("coder", "Pasa las pruebas otra vez", options={"max_attempts": 1})["id"])
+    titles = [s["title"] for s in jarvis.missions.detail(stuck["id"])["steps"]]
+    assert jarvis.db.value(ran, (stuck["id"],)) == 2 and "Repetición frenada: tests_run" in titles, titles
+
+
+async def test_un_programa_no_puede_decir_que_usa_lo_que_no_usa(jarvis, model):
+    """app.py decía «Backend: Python con FastAPI» porque era lo recomendado, y no lo importaba. El informe lo habría repetido."""
+    code = '"""Gestor de tareas.\n\n- Backend: %s\n- Datos: SQLite\n"""\nimport sqlite3\n\n\ndef abrir():\n    """Como en FastAPI."""\n    return sqlite3.connect(":memory:")\n'
+    model.wants(PLAN_FIELD, plan(step("Desarrollar el prototipo", "coder", deliverable="app.py")))
+    model.on("Eres el Programador", call("files_write", path="app.py", content=code % "Python con FastAPI"), call("script_run", path="app.py"), "Está en app.py.",
+             call("files_write", path="app.py", content=code % "Python"), call("script_run", path="app.py"), "Corregido en app.py.")
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    run = await finish(jarvis, jarvis.missions.create("Haz un prototipo para gestionar tareas")["id"])
+    assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["attempts"] == 2, run["error"]
+    order = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
+    assert "app.py dice que el programa usa FastAPI" in order and "Corrige esa frase, no el programa" in order
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("He creado un prototipo funcional con FastAPI y SQLite.", ["FastAPI"]),
+        ("El prototipo está desarrollado con **Flask**.", ["Flask"]),
+        ("La aplicación utiliza Python con Django.", ["Django"]),
+        ("La investigación recomienda FastAPI. El prototipo usa SQLite.", []),
+        ("El programa usa la biblioteca estándar, sin Flask.", []),
+        ("Aunque el prototipo está hecho en Python, React sigue siendo lo recomendado.", []),
+        ("El prototipo podría migrarse a Django.", []),
+        ("Facebook está hecho con React.", []),
+    ],
+)
+def test_solo_se_mira_lo_que_se_dice_del_programa(text, names):
+    assert _unused(text, "import sqlite3") == names and not _unused(text, "import fastapi, flask, django")
 
 
 async def test_al_auditor_se_le_dice_que_un_extracto_es_un_extracto(jarvis, model):
