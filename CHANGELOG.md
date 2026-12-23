@@ -36,6 +36,7 @@ Primera versión completa.
 - Algunas conversaciones recibían un título que no tenía que ver. El nombre se pide ahora aparte y, si no comparte ninguna palabra con tu mensaje, se usa tu mensaje.
 - La velocidad del modelo salía inflada cuando la respuesta era solo una herramienta.
 - Activar un flujo justo después de editarlo podía decir que estaba incompleto.
+- Las páginas web llegaban con sus menús delante y gastaban la memoria del modelo. Ahora se quitan. Si una fuente está saturada, se espera y se reintenta una vez.
 
 ### Seguridad reforzada
 

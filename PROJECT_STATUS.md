@@ -23,7 +23,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 
 ## Limitaciones conocidas
 
-- **Internet está apagado de fábrica.** Encendido, cada consulta pide permiso. Las fuentes web se han probado con respuestas simuladas, no contra los sitios reales.
+- **Internet está apagado de fábrica.** Encendido, cada consulta pide permiso. Las cinco fuentes públicas se han consultado de verdad; arXiv limita a ratos las consultas y JARVIS te lo dice. No se ha probado con un SearXNG propio.
 - **Los recordatorios suenan con JARVIS abierto.** Si estaba cerrado, llegan al abrirlo y dicen para cuándo eran. Cuando una frase mezcla varios avisos distintos, la interpreta el modelo: conviene leer la confirmación. No se puede pedir «cada dos días» ni saltarse festivos.
 - **Memoria del modelo de 4B:** al comparar dos recuerdos acierta 43 de 47 casos. Si da uno por viejo sin motivo, en Knowledge → Memoria está «Sigue siendo cierto».
 - **Los datos no van cifrados** en `data/` ni en las copias. Activa FileVault.

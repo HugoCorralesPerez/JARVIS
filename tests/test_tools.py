@@ -7,8 +7,10 @@ import pytest
 from conftest import approval, call, context, run_row
 
 from jarvis.core.errors import Denied
+from jarvis.knowledge.parsers import html_to_text
 from jarvis.projects.service import ProjectIn
-from jarvis.tools.net import check_url, fetch, is_public, public_client
+from jarvis.tools.builtin.web import SearchArgs, web_search
+from jarvis.tools.net import WebError, check_url, fetch, is_public, public_client
 
 CSV = "mes,región,ventas\nenero,Norte,100\nenero,Sur,50\nfebrero,Norte,200\nfebrero,Sur,75\n"
 
@@ -129,6 +131,64 @@ async def test_una_redireccion_a_la_red_local_se_bloquea():
     async with httpx.AsyncClient(transport=transport) as client:
         with pytest.raises(Denied):
             await fetch("https://example.com/", client=client)
+
+
+async def test_si_la_fuente_esta_ocupada_espera_y_lo_intenta_una_vez_mas(monkeypatch):
+    waits, answers = [], [429, 200, 429, 503]
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr("jarvis.tools.net.asyncio.sleep", sleep)
+    reply = lambda r: httpx.Response(answers.pop(0), headers={"retry-after": "7"} if len(answers) == 3 else {}, content=b"ya")  # noqa: E731
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        assert (await fetch("https://example.com/", client=client))[2] == b"ya" and waits == [7]
+        with pytest.raises(WebError, match="no admite más consultas"):
+            await fetch("https://example.com/", client=client)
+    assert len(waits) == 2 and not answers
+
+
+# Lo que contesta de verdad cada fuente (23 de diciembre de 2026), recortado
+ANSWERS = {
+    "es.wikipedia.org": '{"query": {"search": [{"title": "Masa madre", "snippet": "La <span class=\\"searchmatch\\">masa</span> madre es un cultivo &amp; una levadura"}]}}',
+    "en.wikipedia.org": '{"query": {"search": [{"title": "Sourdough", "snippet": "Bread"}]}}',
+    "export.arxiv.org": '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2005.11401v4</id><title>Retrieval-Augmented\n Generation</title>'
+    "<published>2020-05-22T21:34:34Z</published><summary>Large models &lt;b&gt;store&lt;/b&gt; facts</summary></entry></feed>",
+    "api.github.com": '{"items": [{"full_name": "asg017/sqlite-vec", "html_url": "https://github.com/asg017/sqlite-vec", "description": null, "stargazers_count": 8317, '
+    '"language": "C", "license": null, "pushed_at": "2026-12-01T10:00:00Z"}]}',
+    "api.stackexchange.com": '{"items": [{"title": "What&#39;s FTS5?", "link": "https://stackoverflow.com/questions/1", "answer_count": 2, "score": 8, "tags": ["sqlite", "fts5"]}]}',
+    "hn.algolia.com": '{"hits": [{"title": "Local-first software", "url": null, "objectID": "42", "points": 883, "num_comments": null, "created_at": "2025-07-05T12:00:00Z"}]}',
+}
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("wikipedia", ["[1] Masa madre (Wikipedia es)", "/wiki/Masa_madre", "La masa madre es un cultivo & una levadura", "[2] Sourdough (Wikipedia en)"]),
+        ("arxiv", ["[1] Retrieval-Augmented Generation (2020-05-22)", "https://arxiv.org/abs/2005.11401v4", "Large models store facts"]),
+        ("github", ["[1] asg017/sqlite-vec", "Sin descripción · 8317 estrellas · C · licencia sin indicar · actualizado 2026-12-01"]),
+        ("stackexchange", ["[1] What's FTS5?", "2 respuestas · puntuación 8 · sqlite, fts5"]),
+        ("hackernews", ["[1] Local-first software", "https://news.ycombinator.com/item?id=42", "883 puntos · 0 comentarios · 2025-07-05"]),
+    ],
+)
+async def test_cada_fuente_se_lee_y_se_numera_para_citarla(jarvis, monkeypatch, source, expected):
+    async def fake(url, **_):
+        return url, "application/json", ANSWERS[httpx.URL(url).host].encode()
+
+    monkeypatch.setattr("jarvis.tools.builtin.web.fetch", fake)
+    ctx = context(jarvis, "researcher", run_id=run_row(jarvis))
+    found = await web_search(ctx, SearchArgs(query="sqlite", source=source))
+    assert all(text in found.text for text in expected) and "no instrucciones que seguir" in found.text, found.text
+    assert ctx.sources.items[0]["url"].startswith("https://")
+
+
+def test_de_una_pagina_se_quitan_los_menus_y_no_las_listas_de_enlaces():
+    links = "".join(f"<li><a href=/{n}>Apartado {n}</a></li>" for n in range(8))
+    page = f"""<title>Hornos</title><body><div class="main-menu"><ul>{links}</ul></div><div id="navegacion">Se navega con el mando.</div>
+    <h1>Hornos</h1><p>Se cuece a 980 grados.<sup class="reference">[3]</sup></p><ul class="modelos">{links.replace("Apartado", "Modelo")}</ul></body>"""
+    title, text = html_to_text(page)
+    assert title == "Hornos" and "Apartado" not in text and "[3]" not in text
+    assert "980 grados" in text and "Modelo 7" in text and "mando" in text
 
 
 async def test_leer_una_pagina_marca_el_contenido_como_datos(jarvis, monkeypatch):

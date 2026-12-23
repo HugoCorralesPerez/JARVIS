@@ -17,6 +17,8 @@ from ..core.errors import Denied, JarvisError, Unavailable
 
 USER_AGENT = "jarvis-local-assistant/0.1"
 MAX_BYTES = 4 * 1024**2
+BUSY = {429, 503}  # la fuente limita las consultas: arXiv, por ejemplo, lo hace a menudo
+PAUSE = 4.0
 
 
 class WebError(JarvisError):
@@ -110,6 +112,7 @@ async def fetch(
     """(dirección final, tipo de contenido, cuerpo). Cada redirección vuelve a pasar los controles."""
     owned = client is None
     client = client or public_client()
+    waited = False
     try:
         for _ in range(6):
             check_url(url)
@@ -117,6 +120,13 @@ async def fetch(
                 if response.is_redirect and (location := response.headers.get("location")):
                     url, params = urljoin(str(response.url), location), None
                     continue
+                if response.status_code in BUSY and not waited:
+                    waited = True
+                    asked = response.headers.get("retry-after", "")
+                    await asyncio.sleep(min(float(asked), 10) if asked.isdigit() else PAUSE)
+                    continue
+                if response.status_code in BUSY:
+                    raise WebError("Ahora mismo no admite más consultas. Prueba dentro de un rato o con otra fuente")
                 if response.status_code >= 400:
                     raise WebError(f"La página respondió {response.status_code}")
                 body = bytearray()

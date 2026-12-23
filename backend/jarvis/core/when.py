@@ -289,7 +289,9 @@ def asks_for_reminder(text: str) -> bool:
 
 def _plain(text: str) -> str:
     # «qué» y «que» no son lo mismo: el acento se conserva como una marca antes de quitarlos todos.
-    marked = re.sub(r"(?i)\b(recu[eé]rdame|recordarme|recu[eé]rdanos) qué\b", r"\1 que dijimos", text)
+    marked = re.sub(
+        r"(?i)\b(recu[eé]rdame|recordarme|recu[eé]rdanos) qué\b", r"\1 que dijimos", text[:4000]
+    )  # más allá es un texto pegado, no el encargo
     t = re.sub(r"\s+", " ", strip_accents(re.sub(r"(\d)\.?[ºª°]", r"\1", marked)).lower())
     t = re.sub(r"\b(hor|minut)it([ao]s?)\b", r"\1\2", t)
     return re.sub(r"\bfinde(s?)\b", r"fin\1 de semana", t).replace("fins de", "fines de")

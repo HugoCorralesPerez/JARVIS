@@ -244,6 +244,16 @@ def _markdown(text: str) -> Parsed:
     return parsed
 
 
+_MENU = re.compile(r"nav|menu|sidebar|breadcrumb|catlinks|portlet|toolbar|social|share|dropdown|titlebar", re.I)
+
+
+def _is_menu(tag: Any) -> bool:
+    """Un bloque con nombre de menú que casi solo tiene enlaces. Una lista de enlaces que es contenido se conserva."""
+    named = " ".join([tag.name, tag.get("id") or "", *(tag.get("class") or [])])
+    links = tag.find_all("a") if _MENU.search(named) or tag.get("role") in ("navigation", "menu", "banner") else []
+    return len(links) > 4 and sum(len(a.get_text(strip=True)) for a in links) > 0.6 * len(tag.get_text(strip=True))
+
+
 def html_to_text(html: str) -> tuple[str, str]:
     """(título, texto con encabezados en Markdown), sin menús, scripts ni estilos."""
     from bs4 import BeautifulSoup
@@ -253,6 +263,11 @@ def html_to_text(html: str) -> tuple[str, str]:
     for tag in soup(["script", "style", "noscript", "nav", "footer", "aside", "form", "svg", "iframe", "template"]):
         tag.decompose()
     root = soup.find("main") or soup.find("article") or soup.body or soup
+    for tag in root.find_all(True):
+        if not tag.decomposed and _is_menu(tag):
+            tag.decompose()
+    for tag in root.select(".mw-editsection, sup.reference"):  # Wikipedia: «[editar]» y las llamadas a notas
+        tag.decompose()
     for level in range(1, 7):
         for tag in root.find_all(f"h{level}"):
             tag.replace_with(f"\n\n{'#' * level} {tag.get_text(' ', strip=True)}\n\n")
