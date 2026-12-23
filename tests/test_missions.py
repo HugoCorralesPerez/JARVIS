@@ -203,6 +203,21 @@ async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, mo
     assert (first.max_tokens, second.max_tokens, third.max_tokens) == (4096, 8192, 4096), "la repetición tiene el doble de sitio"
 
 
+async def test_una_pagina_que_no_arranca_vuelve_a_quien_la_hizo(jarvis, model):
+    """Aunque lo dé por bueno quien la ha hecho y también el auditor: lo comprueba el programa."""
+    if jarvis.sandbox.node is None:
+        pytest.skip("Sin Node no se puede comprobar")
+    page = "<h1>Tareas</h1>\n<script>\nconst tareas = %s;\n</script>\n"
+    model.wants(PLAN_FIELD, plan(step("Hacer la página", "coder", deliverable="tareas.html")))
+    model.on("Eres el Programador", call("files_write", path="tareas.html", content=page % "[,"), "Está en tareas.html.",
+             call("files_write", path="tareas.html", content=page % "[]"), "Corregido en tareas.html.")
+    run = await finish(jarvis, jarvis.missions.create("Haz una página de tareas")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 2, run["error"]
+    orders = [r.messages[-1].content for r in model.requests if "Eres el Programador" in r.messages[0].content]
+    assert any("El JavaScript de tareas.html no se puede leer" in order and "línea 3" in order for order in orders), orders
+
+
 async def test_si_nunca_cabe_se_corta_y_se_dice(jarvis, model):
     model.on("Eres el Programador", *[Completion("Ahora creo app.py.", truncated=True, cut_call=True)] * 3, "No he podido crear app.py: no cabe.")
     model.wants("action", {"action": "abort", "reason": "No cabe"})

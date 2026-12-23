@@ -19,6 +19,7 @@ from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFou
 from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, plain
 from ..llm.base import Message
 from ..tools.approvals import fingerprint
+from ..tools.javascript import broken
 from ..tools.registry import NO_SOURCES, SourceRegistry, unsourced
 from ..tools.workspace import Workspace
 from . import prompts
@@ -797,6 +798,15 @@ class MissionService:
         self._set(run_id, "waiting_approval" if waiting else "running", "Necesita tu autorización" if waiting else "")
 
     # ── Calidad ──────────────────────────────────────────────────────
+    async def _pages_work(self, workspace: Workspace, artifacts: Rows) -> Rows:
+        """Las páginas entregadas tienen que poder arrancar, digan lo que digan las pruebas de Python."""
+        checks, produced = [], {Path(a["path"]).name for a in artifacts}
+        for path in [f for f in workspace.files() if f.name in produced][:20]:
+            error = await broken(self._s.sandbox, workspace.root, path)
+            if error:
+                checks.append({"name": f"El JavaScript de {path.name} no se puede leer", "ok": False, "detail": error})
+        return checks
+
     async def _audit_task(
         self, run: dict[str, Any], task: dict[str, Any], output: str, calls: Rows, problem: str, control: RunControl, bare: bool
     ) -> dict[str, Any]:
@@ -804,6 +814,7 @@ class MissionService:
         workspace = self._workspace(run)
         artifacts = [a for a in self._s.artifacts.list(run_id=run["id"]) if a["task_id"] == task["id"]]
         checks = verify(workspace.root, workspace.files(), task["deliverable"], output, artifacts, calls)
+        checks += await self._pages_work(workspace, artifacts)
         if problem:
             checks.append({"name": "Terminó el trabajo", "ok": False, "detail": problem})
         failed = [c for c in checks if not c["ok"]]

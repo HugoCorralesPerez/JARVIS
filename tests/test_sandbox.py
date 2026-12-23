@@ -182,6 +182,43 @@ async def test_una_biblioteca_que_no_esta_se_dice_al_escribir_y_al_ejecutar(read
     assert "no se puede instalar" not in await python(ready, "import json.no_existe"), "json sí está: el fallo es otro"
 
 
+PAGE = "<html><body><script>%s</script></body></html>"
+ESCAPED = 'HTML = """\n' + PAGE % "const t = \\`hola\\`;" + '\n"""\n'
+HALF_DONE = "HTML = '''" + PAGE % "const datos = %s;" + "'''\nOTRA = f'''" + PAGE % "const n = {1};" + "'''\n"
+
+
+@pytest.mark.parametrize(
+    ("path", "content", "line"),
+    [
+        ("app.js", "const a = 1;\nconst b = ;\n", 2),
+        ("pagina.html", "<h1>Hola</h1>\n" + PAGE % "\nlet x = 1;\nfunction f( {\n", 5),
+        ("web.py", ESCAPED, 2),
+    ],
+)
+async def test_una_pagina_que_no_arrancaria_se_dice_al_escribirla(ready, path, content, line):
+    """Un prototipo pasaba sus pruebas de Python con la pantalla rota: el JavaScript tenía una barra de más."""
+    if ready.sandbox.node is None:
+        pytest.skip("Sin Node no se puede comprobar")
+    said = (await ready.executor.execute(call("files_write", path=path, content=content), context(ready, run_id=run_row(ready)))).text
+    assert "su JavaScript no se puede leer" in said and f"línea {line}:" in said, said
+    assert ("Sobra la barra" in said) == path.endswith(".py")
+
+
+@pytest.mark.parametrize(
+    ("path", "content"),
+    [
+        ("modulo.js", 'import fs from "node:fs";\nexport const a = `${1}`;\n'),
+        ("pagina.html", PAGE % "const a = `hola ${1 + 1}`;" + '<script src="x.js"></script><script type="text/babel"><A/></script>'),
+        ("plantilla.html", PAGE % "const tareas = {{ tareas | tojson }};"),
+        ("web.py", HALF_DONE),
+        ("componente.js", "export default function App() {\n  return <p>Hola</p>;\n}\n"),
+    ],
+)
+async def test_una_pagina_correcta_o_a_medio_rellenar_no_molesta(ready, path, content):
+    said = (await ready.executor.execute(call("files_write", path=path, content=content), context(ready, run_id=run_row(ready)))).text
+    assert "ATENCIÓN" not in said, said
+
+
 async def test_si_tu_proyecto_ya_usa_esa_biblioteca_se_respeta(ready):
     ctx = context(ready, run_id=run_row(ready))
     (ctx.workspace.root / "requirements.txt").write_text("Flask>=3\n")

@@ -21,6 +21,7 @@ from ...core.errors import Conflict, Invalid, NotFound
 from ...core.redact import redact
 from ...core.util import clip
 from ...knowledge.parsers import extract
+from ..javascript import broken
 from ..registry import Tool, ToolContext, ToolResult
 from ..sandbox import KIT
 from ..workspace import service_folder, write_file
@@ -228,6 +229,12 @@ def _mistakes(path: Path, content: str) -> str:
     return ""
 
 
+async def _dead_page(ctx: ToolContext, path: Path) -> str:
+    """Un JavaScript que no se puede leer deja la página entera sin funcionar, y ninguna prueba de Python lo ve."""
+    error = await broken(ctx.services.sandbox, ctx.workspace.root, path)
+    return f"\nATENCIÓN: su JavaScript no se puede leer y no funcionará. {error}\nCorrígelo antes de seguir" if error else ""
+
+
 def _foreign(ctx: ToolContext, path: Path, content: str) -> str:
     """Una biblioteca que no está se dice al escribir el archivo, no tres pasos después al ejecutarlo."""
     if path.suffix != ".py" or "ImportError" in content or "ModuleNotFoundError" in content:
@@ -279,7 +286,8 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
     artifact = save(ctx, path, args.content)
     lines = args.content.count("\n") + 1
     done = f"{'Actualizado' if existed else 'Creado'} {ctx.workspace.display(path)} ({lines} líneas)"
-    return ToolResult(done + (_mistakes(path, args.content) or _foreign(ctx, path, args.content)), {"artifact": artifact})
+    warning = _mistakes(path, args.content) or _foreign(ctx, path, args.content) or await _dead_page(ctx, path)
+    return ToolResult(done + warning, {"artifact": artifact})
 
 
 async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
@@ -287,7 +295,8 @@ async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     path = ctx.workspace.existing(args.path)
     _, after = _replaced(path, args)
     artifact = save(ctx, path, after)
-    return ToolResult(f"Modificado {ctx.workspace.display(path)}{_mistakes(path, after)}", {"artifact": artifact})
+    warning = _mistakes(path, after) or await _dead_page(ctx, path)
+    return ToolResult(f"Modificado {ctx.workspace.display(path)}{warning}", {"artifact": artifact})
 
 
 def delete_preview(ctx: ToolContext, args: DeleteArgs) -> dict[str, Any]:
