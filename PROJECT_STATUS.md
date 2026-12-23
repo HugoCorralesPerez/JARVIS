@@ -44,8 +44,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 1. Repetir la misión de ejemplo del encargo sin ninguna pausa, con los límites nuevos.
 2. Decidir con encargos completos si el modelo de 9B compensa para el Programador. Hasta ahora los dos resuelven bien los tres encargos de prueba y el de 4B tarda menos ([resultados](docs/AGENTS.md#modelos)).
 3. Repetir, tras los últimos cambios en las misiones, las pruebas de navegador (Chrome y motor de Safari) y las de modelos reales. Las del servidor y las piezas de la interfaz están al día y en verde.
-4. Borrar `qwen3:0.6b` (0,5 GB), que solo se bajó para pruebas.
-5. Lo demás, en [ROADMAP.md](ROADMAP.md).
+4. Lo demás, en [ROADMAP.md](ROADMAP.md).
 
 ## Para continuar en otra sesión
 
