@@ -14,7 +14,7 @@ Todo ocurre en local: los modelos, los datos y la voz. Sin cuentas, sin suscripc
 ./jarvis start
 ```
 
-Se abre en <http://127.0.0.1:8420>. La primera orden descarga los modelos (unos 12 GB) y se puede interrumpir y repetir. Requisitos y configuración, en [INSTALLATION.md](docs/INSTALLATION.md).
+La primera orden descarga los modelos (unos 12 GB) y se puede interrumpir y repetir. La segunda abre <http://127.0.0.1:8420>. Desde entonces basta con hacer doble clic en el icono **JARVIS** de esta carpeta. Requisitos y configuración, en [INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Qué hace
 
@@ -54,6 +54,7 @@ Se abre en <http://127.0.0.1:8420>. La primera orden descarga los modelos (unos 
 ## Estructura
 
 ```
+JARVIS.app        El icono que lo abre y lo cierra. Lo monta ./jarvis setup
 jarvis            La orden que instala, arranca, comprueba y copia
 backend/jarvis/   Servidor (Python)
 frontend/         Interfaz (React)

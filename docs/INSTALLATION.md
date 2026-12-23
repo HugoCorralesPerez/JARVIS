@@ -28,11 +28,20 @@ Los modelos también se descargan, pausan y continúan desde Settings → Modelo
 
 ## Uso diario
 
+Doble clic en el icono **JARVIS** de esta carpeta. Arranca y abre <http://127.0.0.1:8420>, sin Terminal.
+
+- **Tenerlo a mano:** arrástralo al Dock.
+- **Volver a la página:** otro clic en el icono.
+- **Cerrarlo:** clic derecho en el icono del Dock → Salir. Las misiones abiertas quedan en pausa.
+- **La primera vez**, si la carpeta está en el Escritorio, Documentos o Descargas, macOS pregunta si JARVIS puede acceder a ella. Sin ese permiso no arranca. Se cambia en Ajustes del Sistema → Privacidad y seguridad → Archivos y carpetas.
+
+El icono lo monta `./jarvis setup` para esta carpeta. Si la mueves, repite esa orden. Desde la Terminal se hace lo mismo con:
+
 ```bash
 ./jarvis start
 ```
 
-Arranca y abre <http://127.0.0.1:8420>. También puedes hacer doble clic en `JARVIS.command`. Puedes cerrar la terminal: JARVIS sigue en marcha.
+Puedes cerrar la terminal: JARVIS sigue en marcha.
 
 | Orden | Hace |
 |---|---|
@@ -70,7 +79,7 @@ La lectura usa las voces de macOS. En Ajustes del Sistema → Accesibilidad → 
 
 ### Arrancar al iniciar sesión
 
-JARVIS no se instala en el arranque, porque eso modificaría tu sistema fuera de esta carpeta. Si lo quieres: Ajustes del Sistema → General → Ítems de inicio → **+** → elige `JARVIS.command`.
+JARVIS no se instala en el arranque, porque eso modificaría tu sistema fuera de esta carpeta. Si lo quieres: Ajustes del Sistema → General → Ítems de inicio → **+** → elige el icono JARVIS de esta carpeta.
 
 ## Copias de seguridad
 

@@ -14,6 +14,8 @@ Primera versión completa.
 
 **Voz.** Dictado y lectura en local, siempre a petición.
 
+**Icono.** `JARVIS.app` abre y cierra JARVIS sin Terminal. Sustituye a `JARVIS.command`, que abría una ventana.
+
 **Interfaz.** Ocho secciones, búsqueda global, avisos, atajos de teclado y versión para pantallas pequeñas.
 
 ### Corregido durante las pruebas con modelos reales

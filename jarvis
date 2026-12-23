@@ -14,6 +14,7 @@ MODELS=("embeddinggemma:300m" "qwen3.5:4b-q4_K_M" "qwen3.5:9b-q4_K_M")
 
 export UV_CACHE_DIR="$RUNTIME/cache/uv" UV_PYTHON_INSTALL_DIR="$RUNTIME/python" UV_PYTHON_PREFERENCE=only-managed
 export UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=2 npm_config_cache="$RUNTIME/cache/npm" npm_config_update_notifier=false
+export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin" # abierto desde el icono, macOS no dice dónde están Node y ffmpeg
 
 say()  { printf '\033[36m▸\033[0m %s\n' "$*"; }
 good() { printf '\033[32m✓\033[0m %s\n' "$*"; }
@@ -100,6 +101,11 @@ setup_ui() {
   good "Interfaz construida"
 }
 
+setup_app() {
+  "$ROOT/scripts/app.sh" || { warn "No se ha podido crear el icono: abre JARVIS con «./jarvis start»"; return 0; }
+  good "Icono listo: JARVIS, en esta carpeta"
+}
+
 setup_models() {
   say "Modelos de lenguaje (se pueden interrumpir y continuar otro día)"
   "$PY" -m jarvis.llm.download "${MODELS[@]}" || { warn "Faltan modelos: vuelve a ejecutar «./jarvis setup» para continuar"; return 0; }
@@ -128,8 +134,8 @@ setup() {
   done
   [ "$(uname -m)" = arm64 ] || warn "Este Mac no tiene chip de Apple: los modelos irán muy lentos y la transcripción no funcionará"
   mkdir -p "$RUNTIME"
-  setup_python; setup_sandbox; setup_ollama; setup_ui
-  good "JARVIS ya se puede abrir con: ./jarvis start"
+  setup_python; setup_sandbox; setup_ollama; setup_ui; setup_app
+  good "JARVIS ya se puede abrir: doble clic en el icono o ./jarvis start"
   [ "$models" = 0 ] || setup_models
   [ "$voice" = 0 ] || setup_voice
   echo; "$PY" -m jarvis.cli doctor || true

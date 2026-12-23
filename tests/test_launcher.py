@@ -1,6 +1,7 @@
 """El comando ./jarvis de verdad: arranca, se cierra bien, copia y recupera, en un puerto y una carpeta propios."""
 
 import os
+import plistlib
 import re
 import shutil
 import socket
@@ -91,6 +92,61 @@ def test_si_la_carpeta_se_ha_movido_dice_como_arreglarlo(tmp_path):
     assert "no está instalado todavía" in start()
     (copy / "backend/.venv/bin/python").symlink_to(tmp_path / "sitio anterior/python")
     assert "se ha movido" in start() and "./jarvis setup" in start()
+
+
+def test_desde_el_icono_tambien_encuentra_node(launcher):
+    """El Finder arranca los programas con un PATH mínimo, sin Homebrew ni Node."""
+    if not any(Path(folder, "node").exists() for folder in ("/usr/local/bin", "/opt/homebrew/bin")):
+        pytest.skip("Node no está instalado en su sitio habitual")
+    launcher.env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
+    assert launcher("start", "--sin-abrir").returncode == 0
+    process = (launcher.data / "jarvis.lock").read_text().strip()
+    path = re.search(r"PATH=(\S+)", subprocess.run(["ps", "eww", "-p", process, "-o", "command="], capture_output=True, text=True).stdout).group(1)
+    assert shutil.which("node", path=path)
+
+
+def test_el_icono_se_monta_para_esta_carpeta(tmp_path):
+    def build() -> Path:
+        done = subprocess.run([ROOT / "scripts/app.sh", tmp_path], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        return tmp_path / "JARVIS.app"
+
+    app = build()
+    note = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    assert note["JARVISFolder"] == str(ROOT) and "Settings" in note["NSDesktopFolderUsageDescription"]
+    assert (app / "Contents/Resources/JARVIS.icns").exists()
+    assert subprocess.run(["codesign", "--verify", app]).returncode == 0
+    made = (app / "Contents/MacOS/JARVIS").stat().st_mtime_ns
+    assert (build() / "Contents/MacOS/JARVIS").stat().st_mtime_ns == made, "sin cambios no se rehace: macOS volvería a pedir el permiso"
+
+
+@pytest.mark.live
+def test_el_icono_abre_y_cierra(launcher):
+    """Como un doble clic, y luego «Salir». Aparece unos segundos en el Dock: por eso solo va con --real."""
+    values = [part for name in ("JARVIS_PORT", "JARVIS_DATA_DIR", "JARVIS_MANAGE_OLLAMA", "JARVIS_OLLAMA_URL") for part in ("--env", f"{name}={launcher.env[name]}")]
+    before = icons()
+    subprocess.run(["open", "-n", "-g", *values, ROOT / "JARVIS.app", "--args", "--sin-abrir"], check=True)
+    assert wait(lambda: launcher("status").returncode == 0, 60), "no ha arrancado"
+    (mine,) = icons() - before
+    icons(f"a.processIdentifier === {mine} && a.terminate")
+    assert wait(lambda: mine not in icons(), 40), "el icono sigue"
+    assert launcher("status").returncode == 3, "al salir se cierra JARVIS"
+
+
+def icons(action: str = "") -> set[int]:
+    """Los JARVIS.app abiertos. Con `action`, además, lo que se hace con cada uno."""
+    code = f"""ObjC.import('AppKit'); const all = $.NSRunningApplication.runningApplicationsWithBundleIdentifier('local.jarvis');
+    Array.from({{length: all.count}}, (_, i) => {{ const a = all.objectAtIndex(i); {action}; return a.processIdentifier }}).join(' ')"""
+    return {int(n) for n in subprocess.run(["osascript", "-l", "JavaScript", "-e", code], capture_output=True, text=True, check=True).stdout.split()}
+
+
+def wait(ready, seconds: float) -> bool:
+    limit = time.monotonic() + seconds
+    while time.monotonic() < limit:
+        if ready():
+            return True
+        time.sleep(0.25)
+    return False
 
 
 def test_ayuda_y_ordenes_desconocidas(launcher):

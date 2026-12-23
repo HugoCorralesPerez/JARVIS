@@ -13,7 +13,7 @@ names=()
 launch() { local name="$1"; shift; names+=("$name"); { "$@" >"$OUT/$name.txt" 2>&1; echo $? >"$OUT/$name.code"; } & }
 
 launch "estilo"  "$PY/ruff" check backend/jarvis --config backend/pyproject.toml
-for file in tests/test_*.py; do name="$(basename "$file" .py)"; [ "$name" = test_real ] && continue; launch "${name#test_}" "$PY/pytest" "$file" -W ignore; done
+for file in tests/test_*.py; do name="$(basename "$file" .py)"; [ "$name" = test_real ] && continue; launch "${name#test_}" "$PY/pytest" "$file" -m "not live" -W ignore; done
 command -v npm >/dev/null && launch "interfaz-unidad" scripts/ui.sh test
 wait
 # Estos dos usan el navegador y la GPU: van solos para que sus tiempos signifiquen algo.

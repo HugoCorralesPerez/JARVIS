@@ -4,6 +4,8 @@
 data/
 backups/
 .env
+# El icono: lo monta ./jarvis setup para esta carpeta
+JARVIS.app/
 # Artefactos de desarrollo
 node_modules/
 .venv/
