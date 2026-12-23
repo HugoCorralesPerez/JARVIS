@@ -6,6 +6,12 @@ Todo ocurre en local: los modelos, los datos y la voz. Sin cuentas, sin suscripc
 
 ## Empezar
 
+En un Mac con chip de Apple:
+
+```bash
+git clone https://github.com/HugoCorralesPerez/JARVIS.git && cd JARVIS
+```
+
 ```bash
 ./jarvis setup
 ```
@@ -14,7 +20,7 @@ Todo ocurre en local: los modelos, los datos y la voz. Sin cuentas, sin suscripc
 ./jarvis start
 ```
 
-La primera orden descarga los modelos (unos 12 GB) y se puede interrumpir y repetir. La segunda abre <http://127.0.0.1:8420>. Desde entonces basta con hacer doble clic en el icono **JARVIS** de esta carpeta. Requisitos y configuración, en [INSTALLATION.md](docs/INSTALLATION.md).
+`setup` descarga los modelos (unos 12 GB) y se puede interrumpir y repetir. `start` abre <http://127.0.0.1:8420>. Desde entonces basta con hacer doble clic en el icono **JARVIS** de esta carpeta. Requisitos y configuración, en [INSTALLATION.md](docs/INSTALLATION.md).
 
 ## Qué hace
 
