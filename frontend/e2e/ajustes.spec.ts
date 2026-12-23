@@ -62,3 +62,13 @@ test('un límite fuera de rango no se acepta', async ({ page }) => {
   await page.reload()
   expect(Number(await box.inputValue())).toBeLessThanOrEqual(4)
 })
+
+test('puedes dejar que el Mac se duerma aunque haya trabajo', async ({ page }) => {
+  await page.goto('/settings?section=autonomy')
+  const awake = page.getByRole('switch', { name: 'Mantener el Mac despierto' })
+  await expect(awake).toBeChecked()
+  await awake.click()
+  await expect.poll(async () => (await data(page, '/settings')).autonomy.keep_awake).toBe(false)
+  await page.reload()
+  await expect(awake).not.toBeChecked()
+})
