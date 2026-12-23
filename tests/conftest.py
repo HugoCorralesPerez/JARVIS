@@ -81,10 +81,10 @@ class ScriptedProvider(Provider):
         else:
             done = Completion(content=reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False))
         if done.content and on_text and not request.schema:
-            for piece in re.findall(r"\S+\s*", done.content):
+            for piece in re.findall(r"\s*\S+\s*", done.content):
                 on_text(piece)
         done.model, done.provider = request.model, self.name
-        done.prompt_tokens, done.completion_tokens, done.latency_ms = 100, 20, 5
+        done.prompt_tokens, done.completion_tokens, done.latency_ms = done.prompt_tokens or 100, done.completion_tokens or 20, 5
         return done
 
     async def embed(self, model: str, texts: list[str]) -> list[list[float]]:

@@ -67,6 +67,56 @@ async def test_escribir_una_herramienta_tambien_cuenta_como_escribir():
     assert done.first_token_ms is not None and done.latency_ms - done.first_token_ms >= 240
 
 
+@pytest.mark.parametrize(("text", "tokens", "tools", "lost"), [
+    ("Ahora escribo el archivo.", 2048, [TOOL], True),  # lo demás era una herramienta, y Ollama la descarta sin avisar
+    ("palabra " * 900, 2048, [TOOL], False),  # una respuesta larga de verdad
+    ("Ahora escribo el archivo.", 2048, [], False),
+])
+async def test_una_herramienta_cortada_a_la_mitad_se_nota(text, tokens, tools, lost):
+    done = await ollama(lambda r: lines({"message": {"content": text}, "done": False}, {"message": {"content": ""}, "done": True, "done_reason": "length", "eval_count": tokens})).complete(ask(tools=tools))
+    assert done.truncated and done.cut_call is lost and done.unfinished is not lost
+
+
+async def test_pensar_mucho_no_parece_una_herramienta_perdida():
+    done = await ollama(lambda r: lines({"message": {"thinking": "duda " * 1200, "content": ""}, "done": False}, {"message": {"content": "Sí."}, "done": True, "done_reason": "length", "eval_count": 1800})).complete(ask(tools=[TOOL], think=True))
+    assert done.truncated and not done.cut_call
+
+
+async def test_el_externo_tambien_distingue_una_herramienta_a_medias():
+    def stream(reason: str, arguments: str) -> httpx.Response:
+        delta = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "sumar", "arguments": arguments}}]}, "finish_reason": reason}]}
+        return httpx.Response(200, content=f"data: {json.dumps(delta)}\n\ndata: [DONE]\n\n".encode())
+
+    async def complete(reason: str, arguments: str) -> Completion:
+        return await ExternalProvider("https://api.example/v1", "", transport=httpx.MockTransport(lambda r: stream(reason, arguments))).complete(ask(tools=[TOOL]))
+
+    cut = await complete("length", '{"a": 1')
+    assert cut.cut_call and not cut.tool_calls
+    assert (await complete("tool_calls", '{"a": 1}')).tool_calls[0].arguments == {"a": 1}
+    with pytest.raises(ModelError):
+        await complete("tool_calls", '{"a": 1')
+
+
+async def test_una_respuesta_larga_sigue_donde_se_quedo(jarvis, model):
+    model.on("Cuenta", Completion("Había una vez", truncated=True), Completion(" un faro que", truncated=True), " no se apagaba.")
+    pieces: list[str] = []
+    done = await jarvis.models.chat("agent:jarvis", [Message("system", "Cuenta un cuento")], on_text=pieces.append)
+    assert done.content == "Había una vez un faro que no se apagaba." == "".join(pieces) and not done.truncated
+    assert [r.messages[-1].content for r in model.requests] == ["Cuenta un cuento", "Había una vez", "Había una vez un faro que"]
+    assert done.completion_tokens == 60 and jarvis.db.value("SELECT COUNT(*) FROM model_calls") == 3
+
+
+@pytest.mark.parametrize(("reply", "requests"), [
+    (Completion("Sin fin. ", truncated=True), 3),  # hay un tope
+    (Completion("Lo mismo otra vez, sin parar y sin decir nada nuevo. " * 12, truncated=True), 1),  # se ha quedado repitiendo
+    (Completion("Ya no cabe más", truncated=True, prompt_tokens=16_200), 1),  # la ventana está llena
+])
+async def test_no_se_alarga_lo_que_no_va_a_acabar(jarvis, model, reply, requests):
+    model.on("Cuenta", reply)
+    done = await jarvis.models.chat("agent:jarvis", [Message("system", "Cuenta un cuento")])
+    assert len(model.requests) == requests and done.truncated
+
+
 async def test_ollama_apagado_o_sin_el_modelo_se_distinguen():
     def refuse(request):
         raise httpx.ConnectError("no")

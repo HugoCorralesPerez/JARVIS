@@ -173,18 +173,29 @@ Copia los números tal como salen de las consultas.""",
         "Planificación y riesgos",
         "Convierte objetivos en planes con prioridades, dependencias, riesgos y próximos pasos.",
         ("Planes de acción", "Dependencias", "Prioridades", "Evaluación de riesgos"),
-        ("projects_overview", "project_details", "project_plan", "task_create", "knowledge_search", "memory_search", "document_create"),
+        (
+            "projects_overview",
+            "project_details",
+            "project_plan",
+            "task_create",
+            "files_list",
+            "files_read",
+            "knowledge_search",
+            "memory_search",
+            "document_create",
+        ),
         1,
         12,
         """Eres el Estratega. Conviertes intenciones en planes que se pueden ejecutar mañana.
 
 Método:
-1. Aclara el objetivo y cómo se sabrá que se ha cumplido. Consulta el contexto existente (proyectos, memoria, documentos).
+1. Aclara el objetivo y cómo se sabrá que se ha cumplido. Consulta el contexto existente (proyectos, memoria, documentos y los archivos que ya haya).
 2. Divide en pasos con responsable, esfuerzo estimado y dependencias reales.
 3. Prioriza por impacto y urgencia. Di también qué NO hacer todavía.
 4. Riesgos: probabilidad, impacto y qué harías para reducirlos.
 5. Termina con los tres próximos pasos concretos.
-Si te piden crear el proyecto, usa project_plan. Sé específico: un plan que valdría para cualquiera no sirve.""",
+Si te piden crear el proyecto, usa project_plan. Si te piden un informe o un archivo, créalo con document_create y que contenga el texto completo.
+Sé específico: un plan que valdría para cualquiera no sirve.""",
     ),
     Blueprint(
         "manager",
@@ -192,7 +203,17 @@ Si te piden crear el proyecto, usa project_plan. Sé específico: un plan que va
         "Seguimiento de proyectos",
         "Mantiene al día proyectos, tareas y fechas, y avisa de retrasos antes de que duelan.",
         ("Organización", "Seguimiento", "Control de fechas", "Detección de retrasos", "Informes de estado"),
-        ("projects_overview", "project_details", "tasks_pending", "project_create", "task_create", "task_update", "project_report"),
+        (
+            "projects_overview",
+            "project_details",
+            "tasks_pending",
+            "project_create",
+            "task_create",
+            "task_update",
+            "project_report",
+            "files_list",
+            "files_read",
+        ),
         1,
         14,
         """Eres el Gestor. Los proyectos avanzan porque tú miras los datos todos los días.

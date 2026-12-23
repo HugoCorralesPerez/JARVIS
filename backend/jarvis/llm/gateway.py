@@ -8,6 +8,7 @@ import itertools
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
@@ -33,6 +34,13 @@ T = TypeVar("T", bound=BaseModel)
 
 # Menor número = pasa antes. Lo que espera una persona adelanta al trabajo de fondo.
 INTERACTIVE, NORMAL, BACKGROUND = 0, 5, 9
+MAX_CONTINUATIONS, MIN_ROOM = 2, 400
+
+
+def looping(text: str) -> bool:
+    """El modelo se ha quedado repitiendo lo mismo: seguir solo alargaría el bucle."""
+    tail = text.strip()[-120:]
+    return len(tail) == 120 and text.count(tail) >= 3
 
 
 class PriorityGate:
@@ -133,6 +141,36 @@ class ModelGateway:
         priority: int = NORMAL,
     ) -> Completion:
         profile = self.profile(role, override)
+        done = await self._generate(role, profile, messages, tools, schema, on_text, run_id, priority)
+        for _ in range(MAX_CONTINUATIONS):
+            # Una respuesta que no cabe en un mensaje sigue donde se quedó: se le devuelve lo escrito para que lo continúe.
+            room = profile.num_ctx - done.prompt_tokens - done.completion_tokens
+            if schema or not done.unfinished or room < MIN_ROOM or looping(done.content):
+                break
+            rest = profile.model_copy(update={"max_tokens": min(profile.max_tokens, room)})
+            more = await self._generate(role, rest, [*messages, Message("assistant", done.content)], tools, None, on_text, run_id, priority)
+            done = replace(
+                more,
+                content=done.content + more.content,
+                completion_tokens=done.completion_tokens + more.completion_tokens,
+                prompt_tokens=done.prompt_tokens,
+                latency_ms=done.latency_ms + more.latency_ms,
+                first_token_ms=done.first_token_ms,
+                load_ms=done.load_ms,
+            )
+        return done
+
+    async def _generate(
+        self,
+        role: str,
+        profile: Profile,
+        messages: list[Message],
+        tools: list[ToolSpec] | None,
+        schema: dict | None,
+        on_text: OnText | None,
+        run_id: str | None,
+        priority: int,
+    ) -> Completion:
         try:
             return await self._attempt(role, profile, messages, tools, schema, on_text, run_id, priority)
         except Unavailable as error:

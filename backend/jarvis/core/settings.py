@@ -36,8 +36,13 @@ class Profile(Section):
     model: str = "qwen3.5:4b-q4_K_M"
     num_ctx: int = Field(16384, ge=2048, le=131072)
     temperature: float = Field(0.4, ge=0, le=2)
-    max_tokens: int = Field(2048, ge=128, le=16384)
+    max_tokens: int = Field(4096, ge=128, le=16384)
     think: bool = False
+
+    @property
+    def reply_room(self) -> int:
+        """Lo que se reserva para la respuesta: nunca más de media ventana."""
+        return min(self.max_tokens, self.num_ctx // 2)
 
 
 class PartialProfile(Section):
@@ -61,7 +66,7 @@ class Models(Section):
     fallback_model: str = Field("", description="Modelo local que se usa si el principal no está instalado")
     embedding_model: str = "embeddinggemma:300m"
     keep_alive_minutes: int = Field(10, ge=0, le=240)
-    request_timeout_s: int = Field(300, ge=20, le=1800)
+    request_timeout_s: int = Field(900, ge=20, le=1800)
 
 
 class Memory(Section):

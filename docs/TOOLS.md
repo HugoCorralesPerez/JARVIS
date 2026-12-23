@@ -10,8 +10,8 @@ Lo único que un agente puede hacer es usar estas herramientas. Cada una valida 
 |---|---|---|---|
 | **Analizar datos** `data_profile` | Describe un conjunto de datos: tablas, columnas, tipos, rangos, vacíos y una muestra. Úsala siempre antes de consultar. | `path`*: texto | Analista, Auditor |
 | **Consultar datos** `data_query` | Ejecuta una consulta SQL de solo lectura sobre CSV, Excel, JSON, Parquet o SQLite. Calcula aquí todas las cifras: no las estimes. | `path`*: texto; `sql`*: texto | Analista, Auditor |
-| **Listar archivos** `files_list` | Lista los archivos de una carpeta del espacio de trabajo. | `path`: texto | JARVIS, Investigador, Programador, Analista, Auditor |
-| **Leer archivo** `files_read` | Lee un archivo de texto, código, PDF, Word, Excel o PowerPoint. | `path`*: texto; `start_line`: entero; `max_lines`: entero 1–2000 | JARVIS, Investigador, Programador, Analista, Auditor |
+| **Listar archivos** `files_list` | Lista los archivos de una carpeta del espacio de trabajo. | `path`: texto | JARVIS, Investigador, Programador, Analista, Estratega, Gestor, Auditor |
+| **Leer archivo** `files_read` | Lee un archivo de texto, código, PDF, Word, Excel o PowerPoint. | `path`*: texto; `start_line`: entero; `max_lines`: entero 1–2000 | JARVIS, Investigador, Programador, Analista, Estratega, Gestor, Auditor |
 | **Buscar en archivos** `files_search` | Busca un texto exacto en los archivos de trabajo (código, datos). No busca en los documentos del usuario. | `text`*: texto; `path`: texto; `pattern`: texto | Investigador, Programador, Auditor |
 | **Leer documento** `knowledge_read` | Lee por orden los fragmentos de un documento de la base de conocimiento. | `document`*: texto; `start`: entero | JARVIS, Investigador, Auditor |
 | **Buscar en documentos** `knowledge_search` | Busca por significado en los documentos del usuario (contratos, manuales, apuntes…) y devuelve fragmentos numerados. | `query`*: texto; `document`: texto | JARVIS, Investigador, Estratega, Auditor |

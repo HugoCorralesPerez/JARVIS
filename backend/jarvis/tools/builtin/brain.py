@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from ...core.errors import Invalid
+from ...core.errors import Invalid, NotFound
 from ...core.util import one_line
 from ...knowledge.service import cite
 from ...memory.service import grounded, is_explicit
@@ -99,7 +100,15 @@ class KnowledgeReadArgs(BaseModel):
 
 async def knowledge_search(ctx: ToolContext, args: KnowledgeSearchArgs) -> ToolResult:
     knowledge = ctx.services.knowledge
-    only = [knowledge.find(args.document)["id"]] if args.document else None
+    asked = f"{args.query} {args.document or ''}".lower()
+    here = [f for f in ctx.workspace.listing(60) if Path(f).name.lower() in asked] if "files_read" in ctx.tools else []
+    elsewhere = f"Eso no es un documento, sino un archivo de tu espacio de trabajo: lee {' y '.join(here)} con files_read"
+    try:
+        only = [knowledge.find(args.document)["id"]] if args.document else None
+    except NotFound:
+        if here:
+            return ToolResult(elsewhere, {"results": 0})
+        raise
     hits = await knowledge.search(args.query, limit=6, document_ids=only)
     lines = []
     for hit in hits:
@@ -107,6 +116,8 @@ async def knowledge_search(ctx: ToolContext, args: KnowledgeSearchArgs) -> ToolR
             "document", str(hit["chunk_id"]), cite(hit), hit["text"], document_id=hit["document_id"], page=hit["page"], seq=hit["seq"]
         )
         lines.append(f"[{number}] {cite(hit)}\n{hit['text']}")
+    if not lines and here:
+        return ToolResult(elsewhere, {"results": 0})
     if not lines:
         text = "Los documentos no contienen nada relevante sobre eso. Dilo así: no lo inventes"
         if "web_search" not in ctx.tools and ctx.unsourced():

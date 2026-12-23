@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,8 +52,27 @@ class MissionPlan(BaseModel):
         return self
 
 
-def plan_shape(agents: list[str], files: Sequence[str] = ()) -> type[MissionPlan]:
-    """El mismo plan, pero solo admite agentes que existen y tiene que entregar los archivos que se pidieron por su nombre."""
+MAKERS = {
+    ".md": ("document_create", "files_write", "code_run"),
+    ".html": ("document_create", "files_write", "code_run"),
+    ".docx": ("document_create", "code_run"),
+    ".svg": ("data_chart", "files_write", "code_run"),
+    ".png": ("code_run",),
+    ".xlsx": ("code_run",),
+}
+
+
+def writes(name: str, tools: Iterable[str]) -> str:
+    """La herramienta con la que se puede crear ese archivo, o nada si no hay ninguna."""
+    own = set(tools)
+    return next((t for t in MAKERS.get(Path(name).suffix, ("files_write", "code_run")) if t in own), "")
+
+
+def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = ()) -> type[MissionPlan]:
+    """El mismo plan, pero solo admite agentes que existen y pueden hacerlo, y tiene que entregar los archivos que se pidieron por su nombre.
+
+    `agents`: cada agente con las herramientas que puede usar ahora mismo.
+    """
     choice = Literal[tuple(agents)]  # type: ignore[valid-type]
     task = create_model("MissionTask", __base__=MissionTask, agent=(choice, Field(description="Identificador del agente que la hace")))  # type: ignore[arg-type]
 
@@ -63,6 +82,11 @@ def plan_shape(agents: list[str], files: Sequence[str] = ()) -> type[MissionPlan
             promised = {Path(name).name for t in self.tasks for name in expected_files(t.deliverable)}
             if missing := [name for name in files if Path(name).name not in promised]:
                 raise ValueError(f"Se ha pedido {' y '.join(missing)}: tiene que ser el «deliverable» de la tarea que lo escribe")
+            for t in self.tasks:
+                for name in expected_files(t.deliverable):
+                    able = [a for a, tools in agents.items() if writes(name, tools)]
+                    if able and t.agent not in able:
+                        raise ValueError(f"«{t.agent}» no puede crear archivos: {name} se lo tienes que encargar a {' o '.join(able)}")
             return self
 
     return create_model("MissionPlan", __base__=Plan, tasks=(list[task], Field(min_length=1, max_length=8)))  # type: ignore[valid-type]
@@ -101,6 +125,12 @@ class Recovery(BaseModel):
     agent: str = Field("", description="Nuevo agente si action es reassign")
     instructions: str = Field("", description="Encargo corregido si action es retry o reassign", max_length=2500)
     reason: str = Field(description="Por qué, en una frase", max_length=400)
+
+
+def recovery_shape(agents: Iterable[str]) -> type[Recovery]:
+    """La misma decisión, pero solo se puede pasar la tarea a quien es capaz de hacerla."""
+    choice = Literal[("", *agents)]  # type: ignore[valid-type]
+    return create_model("Recovery", __base__=Recovery, agent=(choice, Field("", description="Nuevo agente si action es reassign")))  # type: ignore[arg-type]
 
 
 def expected_files(deliverable: str) -> list[str]:

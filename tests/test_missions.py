@@ -7,6 +7,7 @@ from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
 
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
+from jarvis.llm.base import Completion
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -167,6 +168,67 @@ async def test_prometer_un_archivo_que_no_existe_se_detecta_sin_preguntar_al_mod
     audit = jarvis.missions.tasks(run["id"])[0]["audit"]
     assert run["status"] == "failed" and not audit["approved"]
     assert any(c["name"] == "Existe programa.py" and not c["ok"] for c in audit["checks"])
+
+
+async def test_si_falta_el_archivo_prometido_se_pide_sin_gastar_una_auditoria(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Redactar", "strategist", deliverable="informe.md")))
+    model.on("Eres el Estratega", "Ahora redactaré el informe final.", call("document_create", path="informe.md", title="Informe", markdown="# Informe\n\nEstá completo."), "Está en informe.md.")
+    run = await finish(jarvis, jarvis.missions.create("Redacta un informe")["id"])
+    assert run["status"] == "completed", run["error"]
+    order = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
+    assert order == "No has creado informe.md. Créalo ahora con document_create y pon dentro el contenido completo"
+    assert sum(bool(r.schema) and AUDIT_FIELD in r.schema["properties"] for r in model.requests) == 1, "la primera vez no hay nada que auditar"
+
+
+async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, model):
+    """El ejemplo del propio encargo se quedaba sin prototipo ni informe: la herramienta se cortaba y nadie se enteraba."""
+    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py")))
+    model.on("Eres el Programador", Completion("Ahora creo app.py.", truncated=True, cut_call=True, completion_tokens=4096),
+             call("files_write", path="app.py", content="print('hola')\n"), "Está en app.py.")
+    run = await finish(jarvis, jarvis.missions.create("Haz un programa")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 1, run["error"]
+    first, second, third = [r for r in model.requests if "Eres el Programador" in r.messages[0].content]
+    assert "NO SE HA GUARDADO NADA" in second.messages[-1].content and second.messages[-2].content == "Ahora creo app.py."
+    assert (first.max_tokens, second.max_tokens, third.max_tokens) == (4096, 8192, 4096), "la repetición tiene el doble de sitio"
+
+
+async def test_si_nunca_cabe_se_corta_y_se_dice(jarvis, model):
+    model.on("Eres el Programador", *[Completion("Ahora creo app.py.", truncated=True, cut_call=True)] * 3, "No he podido crear app.py: no cabe.")
+    model.wants("action", {"action": "abort", "reason": "No cabe"})
+    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py"), step("Resumir", "analyst")))
+    model.on("Eres el Analista", "El resumen que se pedía.")
+    model.on("Eres JARVIS. Tu equipo ha terminado", "Está todo hecho, también app.py.")
+    run = await finish(jarvis, jarvis.missions.create("Haz un programa y resúmelo", options={"max_attempts": 1})["id"])
+    assert run["status"] == "failed" and len([r for r in model.requests if "Eres el Programador" in r.messages[0].content]) == 4
+    assert run["result"] == "Está todo hecho, también app.py.\n\n---\n\n**Sin hacer:**\n- Programar. No se ha creado app.py."
+    assert "Falta app.py: no se ha creado" in " ".join(run["audit"]["issues"])
+
+
+async def test_un_archivo_no_se_encarga_a_quien_no_puede_crearlo(jarvis, model):
+    """El coordinador pasó un informe al Gestor, que no escribe archivos: creó un proyecto y el informe no llegó."""
+    wrong = plan(step("Redactar", "manager", deliverable="informe.md"))
+    model.wants(PLAN_FIELD, wrong, plan(step("Redactar", "researcher", deliverable="informe.md")))
+    model.on("Eres el Investigador", "No sé.")
+    model.on("Eres el Estratega", call("document_create", path="informe.md", title="Informe", markdown="# Informe\n\nEstá completo."), "Está en informe.md.")
+    model.wants("action", {"action": "reassign", "agent": "manager", "instructions": "Redacta el informe", "reason": "Lleva los informes"},
+                {"action": "reassign", "agent": "strategist", "instructions": "Redacta el informe", "reason": "Sabe escribir"})
+    run = await finish(jarvis, jarvis.missions.create("Redacta un informe")["id"])
+    assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["agent_id"] == "strategist", run["error"]
+    replies = [r.messages[-1].content for r in model.requests if r.schema]
+    assert any("«manager» no puede crear archivos: informe.md" in text for text in replies)
+    assert not any("Eres el Gestor" in r.messages[0].content for r in model.requests)
+
+
+async def test_la_entrega_no_puede_prometer_arreglos(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Uno", "analyst"), step("Dos", "analyst", 1)))
+    model.on("Eres el Analista", "Hecho y comprobado.")
+    final = {"approved": False, "points": [], "issues": ["Falta una tabla"], "corrections": "Añade la tabla a datos.md"}
+    model.wants(AUDIT_FIELD, lambda r: final if "auditoría final" in r.messages[0].content else APPROVED)
+    model.on("Eres JARVIS. Tu equipo ha terminado", "Primera versión.", "Segunda versión.")
+    run = await finish(jarvis, jarvis.missions.create("Haz dos cosas")["id"])
+    asked = [r.messages[-1].content for r in model.requests if "Tu equipo ha terminado" in r.messages[0].content]
+    assert run["result"] == "Segunda versión." and "los archivos y el trabajo del equipo están cerrados" in asked[1]
 
 
 async def test_las_pruebas_del_codigo_se_ejecutan_de_verdad(jarvis, model):

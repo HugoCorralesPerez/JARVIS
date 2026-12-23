@@ -54,7 +54,7 @@ class Request:
     schema: dict[str, Any] | None = None
     temperature: float = 0.4
     num_ctx: int = 16384
-    max_tokens: int = 2048
+    max_tokens: int = 4096
     think: bool = False
     keep_alive_s: int = 600
 
@@ -70,7 +70,13 @@ class Completion:
     latency_ms: int = 0
     first_token_ms: int | None = None
     load_ms: int | None = None
-    truncated: bool = False
+    truncated: bool = False  # llegó al máximo de tokens antes de acabar
+    cut_call: bool = False  # y lo que se perdió fue una herramienta a medio escribir
+
+    @property
+    def unfinished(self) -> bool:
+        """Un texto a medias, que se puede continuar. Una herramienta a medias no: hay que repetirla."""
+        return self.truncated and bool(self.content.strip()) and not self.cut_call and not self.tool_calls
 
 
 @dataclass(slots=True)

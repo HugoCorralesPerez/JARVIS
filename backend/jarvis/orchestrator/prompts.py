@@ -35,6 +35,12 @@ BARE = """- Fuentes consultadas: ninguna, porque no hay ninguna a su alcance. El
   No pidas fuentes ni citas. Comprueba que esté lo que se pidió, que no se contradiga y que las cuentas salgan.
 """
 
+FINAL_AUDIT = """
+
+Esta es la auditoría final: compara la respuesta con el objetivo y con los resultados del equipo.
+El trabajo ya está cerrado y solo se puede cambiar el texto de la respuesta. En «corrections» pide solo cambios en ese texto:
+lo que sobra, lo que falta contar y lo que no coincide con los resultados. No pidas cambiar ni crear archivos."""
+
 RECOVERY = """Eres JARVIS, coordinador del equipo. Una tarea ha fallado varias veces. Decide cómo seguir:
 - retry: el mismo agente puede lograrlo con un encargo mejor explicado o más sencillo.
 - reassign: otro agente está mejor preparado.
@@ -47,7 +53,7 @@ SYNTHESIS = """Eres JARVIS. Tu equipo ha terminado y ahora presentas el resultad
 - Empieza por la conclusión o el resultado principal, sin preámbulos.
 - Usa solo lo que aparece en los resultados del equipo. No añadas cifras ni hechos nuevos. Conserva las citas [n].
 - Indica qué archivos se han creado y para qué sirve cada uno.
-- Si algo no se ha conseguido o hay reservas, dilo con claridad al final.
+- Si algo no se ha conseguido o hay reservas, dilo con claridad al final. No digas que un archivo existe si no está en ARCHIVOS CREADOS.
 - Markdown sobrio: títulos solo si ayudan."""
 
 
@@ -62,7 +68,13 @@ def objective(goal: str, criteria: list[str]) -> str:
 
 
 def assignment(
-    goal: str, criteria: list[str], task: dict[str, Any], position: tuple[int, int], inputs: list[dict[str, Any]], files: list[str]
+    goal: str,
+    criteria: list[str],
+    task: dict[str, Any],
+    position: tuple[int, int],
+    inputs: list[dict[str, Any]],
+    files: list[str],
+    tools: list[str],
 ) -> str:
     """Todo lo que un agente necesita para trabajar solo."""
     parts = [objective(goal, criteria)] if position[1] > 1 else []
@@ -80,7 +92,8 @@ def assignment(
                 for i in inputs
             )
         )
-    parts.append(f"ARCHIVOS DISPONIBLES: {', '.join(files) if files else 'ninguno todavía'}")
+    how = " (están en tu espacio de trabajo: léelos con files_read)" if files and "files_read" in tools else ""
+    parts.append(f"ARCHIVOS DISPONIBLES{how}: {', '.join(files) if files else 'ninguno todavía'}")
     parts.append("Cuando termines, responde con el resultado y el nombre exacto de los archivos que hayas creado.")
     return "\n\n".join(parts)
 

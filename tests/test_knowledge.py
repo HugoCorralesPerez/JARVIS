@@ -168,6 +168,18 @@ async def test_la_herramienta_numera_las_fuentes_y_avisa_si_no_hay_nada(jarvis):
     assert "no lo inventes" in empty.text
 
 
+async def test_buscar_un_archivo_del_equipo_entre_los_documentos_indica_donde_esta(jarvis):
+    """El Estratega buscó tres veces «analisis.md» en los documentos: estaba en su propio espacio de trabajo."""
+    ctx = context(jarvis, "strategist")
+    (ctx.workspace.root / "analisis.md").write_text("# Análisis")
+    for asked in ({"query": "analisis.md estadísticas"}, {"query": "estadísticas", "document": "analisis.md"}):
+        done = await jarvis.executor.execute(call("knowledge_search", **asked), ctx)
+        assert "lee analisis.md con files_read" in done.text, asked
+    assert (await jarvis.executor.execute(call("files_read", path="analisis.md"), ctx)).text.endswith("# Análisis")
+    missing = await jarvis.executor.execute(call("knowledge_search", query="algo", document="otro.md"), ctx)
+    assert missing.status == "error"
+
+
 async def test_cambiar_de_modelo_de_busqueda_obliga_a_recalcular(jarvis):
     await add(jarvis, "a.txt", b"El erizo duerme en invierno")
     jarvis.settings.update("models", {"embedding_model": "otro-modelo"})

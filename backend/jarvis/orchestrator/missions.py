@@ -22,7 +22,7 @@ from ..tools.approvals import fingerprint
 from ..tools.registry import NO_SOURCES, SourceRegistry, unsourced
 from ..tools.workspace import Workspace
 from . import prompts
-from .plan import Audit, MissionPlan, MissionTask, Recovery, plan_shape, requested_files, verify
+from .plan import Audit, MissionPlan, MissionTask, Recovery, expected_files, plan_shape, recovery_shape, requested_files, verify, writes
 
 if TYPE_CHECKING:
     from ..core.services import Services
@@ -314,7 +314,7 @@ class MissionService:
         run = self.get(run_id)
         if run["status"] != "awaiting_plan":
             raise Conflict("El plan solo se puede cambiar mientras espera tu visto bueno")
-        shape = plan_shape([a["id"] for a in self._s.agents.workers()])
+        shape = plan_shape({a["id"]: self._s.runner.offered(a) for a in self._s.agents.workers()})
         self._store_plan(run_id, MissionPlan.model_validate(shape.model_validate(plan).model_dump()))
         for approval in self._s.approvals.list("pending"):
             if approval["run_id"] == run_id and approval["kind"] == "plan":
@@ -506,7 +506,7 @@ class MissionService:
             request.append(f"EL USUARIO RECHAZÓ EL PLAN ANTERIOR Y PIDE\n{feedback}\n\nPLAN ANTERIOR\n{dumps(run['plan'])[:3000]}")
         messages = [Message("system", prompts.PLANNER.format(team=prompts.team(agents, offered))), Message("user", "\n\n".join(request))]
         try:
-            shape = plan_shape([a["id"] for a in agents], wanted)
+            shape = plan_shape(offered, wanted)
             plan = MissionPlan.model_validate(
                 (
                     await control.guard(
@@ -677,7 +677,7 @@ class MissionService:
         state = loads(self._db.value("SELECT state FROM run_tasks WHERE id = ?", (task_id,)))
         criteria = (run["plan"] or {}).get("success_criteria", [])
         inputs = self._inputs(task, tasks)
-        brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40))
+        brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40), tools)
         attempts, waits = task["attempts"], 0
         messages: list[Message] | None = None
         if state is None:
@@ -771,7 +771,7 @@ class MissionService:
             ctx = self._context(run, agent, tools, sources, task_id)
             ctx.on_wait = lambda active: self._on_wait(run_id, task_id, active)
             task = {**task, "agent_id": agent["id"], "instructions": instructions}
-            brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40))
+            brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40), tools)
             messages, state, calls = [Message("system", self._s.runner.system_prompt(agent, tools)), Message("user", brief)], None, []
             attempts, maximum = 0, 1
             self._s.runner.message(run_id, task_id, "jarvis", agent["id"], "assignment", brief)
@@ -807,13 +807,26 @@ class MissionService:
         if problem:
             checks.append({"name": "Terminó el trabajo", "ok": False, "detail": problem})
         failed = [c for c in checks if not c["ok"]]
+        absent = [name for name in expected_files(task["deliverable"]) if any(c["name"] == f"Existe {name}" for c in failed)]
+        tools = self._s.runner.offered(self._s.agents.usable(task["agent_id"]))
         audit = Audit(
             approved=not failed,
-            issues=[f"{c['name']}: {c['detail'] or 'no se cumple'}" for c in failed],
-            corrections="; ".join(f"Resuelve esto: {c['name']} ({c['detail']})" for c in failed),
+            issues=[
+                f"Falta {c['name'].removeprefix('Existe ')}: no se ha creado"
+                if c["name"].removeprefix("Existe ") in absent
+                else f"{c['name']}: {c['detail'] or 'no se cumple'}"
+                for c in failed
+            ],
+            corrections="; ".join(
+                [
+                    f"No has creado {name}. Créalo ahora{f' con {tool}' if (tool := writes(name, tools)) else ''} y pon dentro el contenido completo"
+                    for name in absent
+                ]
+                + [f"Resuelve esto: {c['name']} ({c['detail']})" for c in failed if c["name"].removeprefix("Existe ") not in absent]
+            ),
         )
         reviewed = False
-        if run["options"]["audit"] and output:
+        if run["options"]["audit"] and output and not absent:  # sin el archivo prometido no hay nada sobre lo que opinar
             files = "\n\n".join(self._excerpt(workspace, a) for a in artifacts[:5])
             messages = [
                 Message("system", prompts.AUDITOR),
@@ -873,7 +886,9 @@ class MissionService:
         """El coordinador decide una única vez cómo salvar una tarea atascada."""
         run_id, issues = run["id"], "; ".join(audit["issues"]) or "No cumple lo pedido"
         used = set(self.get(run_id)["options"].get("recovered", []))
-        agents = self._s.agents.workers()
+        files = expected_files(task["deliverable"])
+        everyone = self._s.agents.workers()
+        agents = [a for a in everyone if all(writes(name, self._s.runner.offered(a)) for name in files)] or everyone
         decision = Recovery(action="abort", reason="Ya se intentó recuperar una vez")
         if task["key"] not in used:
             self._db.update("runs", run_id, {"options": dumps({**self.get(run_id)["options"], "recovered": [*used, task["key"]]})})
@@ -889,7 +904,7 @@ class MissionService:
                                 f"PROBLEMAS\n{issues}\n\nÚLTIMO RESULTADO\n{clip(audit.get('output') or task['output'], 1500)}",
                             ),
                         ],
-                        Recovery,
+                        recovery_shape(a["id"] for a in agents),
                         run_id=run_id,
                         on_completion=control.charge,
                     )
@@ -950,6 +965,8 @@ class MissionService:
             text, audit = await self._synthesize(run, tasks, reservations, control)
         if reservations and audit:
             audit = {**audit, "approved": False, "issues": list(dict.fromkeys([*audit["issues"], *reservations]))}
+        if missing := self._missing(run, pending):
+            text += "\n\n---\n\n**Sin hacer:**\n" + "\n".join(f"- {line}" for line in missing)
         if self._bare(run, done):
             web = self._s.settings.integrations.web
             text += f"\n\n---\n\n{NO_SOURCES} " + (
@@ -959,6 +976,16 @@ class MissionService:
                 "sin verificar. Para tenerla con fuentes, añade documentos en Knowledge o activa internet en Settings → Integraciones."
             )
         self._deliver(run, text, audit, failed=any(t["status"] == "failed" for t in tasks))
+
+    def _missing(self, run: dict[str, Any], pending: Rows) -> Strings:
+        """Lo que no se ha hecho lo dice el programa: un modelo pequeño puede presentarlo como terminado."""
+        there = {f.name for f in self._workspace(run).files()}
+        lines = []
+        for task in pending:
+            absent = [name for name in expected_files(task["deliverable"]) if Path(name).name not in there]
+            lines.append(f"{task['title']}." + (f" No se ha creado {' ni '.join(absent)}." if absent else ""))
+        told = " ".join(lines)
+        return lines + [f"No se ha creado {name}, que habías pedido." for name in self._wanted(run) if name not in told]
 
     def _bare(self, run: dict[str, Any], tasks: Rows) -> bool:
         """Se investigó y nadie consultó nada. El usuario tiene que saberlo, lo cuente o no el modelo."""
@@ -998,8 +1025,7 @@ class MissionService:
                         [
                             Message(
                                 "system",
-                                prompts.AUDITOR
-                                + "\nEsta es la auditoría final: compara la respuesta con el objetivo y con los resultados del equipo.",
+                                prompts.AUDITOR + prompts.FINAL_AUDIT,
                             ),
                             Message("user", f"{request}\n\nRESPUESTA FINAL PARA EL USUARIO\n{clip(text, 7000)}"),
                         ],
@@ -1035,8 +1061,9 @@ class MissionService:
                 Message("assistant", text),
                 Message(
                     "user",
-                    f"El auditor pide corregir esto antes de entregar:\n{opinion.corrections or '; '.join(opinion.issues)}\n\n"
-                    "Escribe de nuevo la respuesta final completa.",
+                    f"El auditor pide corregir esto en tu respuesta antes de entregarla:\n{opinion.corrections or '; '.join(opinion.issues)}\n\n"
+                    "Escríbela de nuevo completa. Solo puedes cambiar este texto: los archivos y el trabajo del equipo están cerrados. "
+                    "No digas que has corregido, añadido o creado nada: lo que no esté hecho, cuéntalo como pendiente.",
                 ),
             ]
         return text, audit

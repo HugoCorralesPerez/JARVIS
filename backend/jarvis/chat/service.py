@@ -379,7 +379,7 @@ class ChatService:
                     staged=staged,
                     documents=documents,
                     system=self._s.runner.system_prompt(agent, tools),
-                    room=int((profile.num_ctx - profile.max_tokens) * 0.7),
+                    room=int((profile.num_ctx - profile.reply_room) * 0.7),
                     tools=tools,
                     extra=f"Archivos en el espacio de trabajo: {', '.join(files)}." if files else "",
                 )

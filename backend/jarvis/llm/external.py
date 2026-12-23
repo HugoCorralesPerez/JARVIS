@@ -48,9 +48,12 @@ class ExternalProvider(Provider):
 
     async def complete(self, request: Request, on_text: OnText | None = None) -> Completion:
         self._check()
+        messages = [_wire(m) for m in request.messages]
+        if request.messages and request.messages[-1].role == "assistant":  # aquí no se puede seguir un texto empezado sin pedirlo
+            messages.append({"role": "user", "content": "Se ha cortado por larga. Sigue exactamente donde lo dejaste, sin repetir nada."})
         payload: dict[str, Any] = {
             "model": request.model,
-            "messages": [_wire(m) for m in request.messages],
+            "messages": messages,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
             "stream": True,
@@ -98,7 +101,14 @@ class ExternalProvider(Provider):
                             slot["arguments"] += function.get("arguments") or ""
                         result.truncated = choice.get("finish_reason") == "length" or result.truncated
             for slot in calls.values():
-                call = ToolCall(name=slot["name"], arguments=json.loads(slot["arguments"] or "{}"))
+                try:
+                    arguments = json.loads(slot["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    if not result.truncated:
+                        raise
+                    result.cut_call = True
+                    continue
+                call = ToolCall(name=slot["name"], arguments=arguments)
                 if slot["id"]:
                     call.id = slot["id"]
                 result.tool_calls.append(call)

@@ -15,6 +15,7 @@ import httpx
 
 from ..core.config import Config
 from ..core.errors import ModelError, Unavailable
+from ..core.util import estimate_tokens
 from .base import Completion, Health, Message, ModelInfo, OnText, Provider, Request, ToolCall
 
 log = logging.getLogger("jarvis.ollama")
@@ -148,6 +149,7 @@ class OllamaProvider(Provider):
         result = Completion(model=request.model, provider=self.name)
         started = time.perf_counter()
         parts: list[str] = []
+        thought = 0
         try:
             async with self._client.stream("POST", "/api/chat", json=payload) as response:
                 if response.status_code != 200:
@@ -161,6 +163,7 @@ class OllamaProvider(Provider):
                     message = chunk.get("message") or {}
                     if result.first_token_ms is None and any(message.get(k) for k in ("content", "thinking", "tool_calls")):
                         result.first_token_ms = int((time.perf_counter() - started) * 1000)
+                    thought += len(message.get("thinking") or "")
                     if text := message.get("content"):
                         parts.append(text)
                         if on_text:
@@ -184,6 +187,9 @@ class OllamaProvider(Provider):
         except json.JSONDecodeError as error:
             raise ModelError("El modelo devolvió una respuesta ilegible") from error
         result.content = "".join(parts)
+        if result.truncated and request.tools and not result.tool_calls:
+            # Una herramienta cortada a la mitad se descarta sin avisar: se nota en que se escribió mucho más de lo que ha llegado.
+            result.cut_call = estimate_tokens(result.content + " " * thought) < result.completion_tokens / 2
         result.latency_ms = int((time.perf_counter() - started) * 1000)
         return result
 

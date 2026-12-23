@@ -29,6 +29,12 @@ from .registry import COMMON, AgentRegistry
 log = logging.getLogger("jarvis.agents")
 
 MAX_REPEATS = 2
+MAX_CUTS = 2
+CUT = (
+    "Tu mensaje era demasiado largo y se ha cortado a la mitad: la herramienta no ha llegado a usarse y NO SE HA GUARDADO NADA. "
+    "Repítela más corta, solo con lo imprescindible. Si aun así es mucho, repártelo en varios archivos, uno por mensaje."
+)
+CUT_HERE = "*(La respuesta se ha cortado aquí por larga.)*"
 MEMORY_TOOLS = frozenset({"memory_search", "memory_save", "memory_forget"})
 
 SaveState = Callable[[dict[str, Any]], None]
@@ -148,6 +154,7 @@ class AgentRunner:
         specs = self._tools.specs(sorted(ctx.tools))
         override = self.profile_of(agent)
         model, nudged = "", False
+        cuts = 0  # herramientas perdidas seguidas por no caber en un mensaje
 
         def persist() -> None:
             if save:
@@ -178,7 +185,7 @@ class AgentRunner:
                     persist()
                 await control.checkpoint()
                 stuck = max(repeats.values(), default=0) > MAX_REPEATS + 1
-                last = steps >= limit or stuck
+                last = steps >= limit or stuck or cuts > MAX_CUTS
                 if last:
                     transcript.append(
                         Message(
@@ -188,14 +195,15 @@ class AgentRunner:
                         )
                     )
                 self._agents.set_activity(agent["id"], "thinking", run_id=ctx.run_id)
+                profile = self._wider(override, agent["id"]) if cuts else override
                 completion = await control.guard(
                     self._models.chat(
                         f"agent:{agent['id']}",
-                        self._fit(transcript, specs if not last else [], override, agent["id"]),
+                        self._fit(transcript, specs if not last else [], profile, agent["id"]),
                         tools=None if last else specs,
                         on_text=on_text,
                         run_id=ctx.run_id,
-                        override=override,
+                        override=profile,
                         priority=priority,
                     )
                 )
@@ -204,14 +212,32 @@ class AgentRunner:
                 model = completion.model
                 if completion.tool_calls and not last:
                     transcript.append(Message("assistant", completion.content, tool_calls=completion.tool_calls))
-                    pending = list(completion.tool_calls)
+                    pending, cuts = list(completion.tool_calls), 0
                     if on_tools:
                         on_tools(completion.content)
                     if completion.content.strip():
                         self.step(ctx, "think", one_line(completion.content, 120), {"text": completion.content}, completion.latency_ms)
                     persist()
                     continue
+                if completion.cut_call and not last:
+                    cuts += 1
+                    if completion.content.strip():
+                        transcript.append(Message("assistant", completion.content))
+                    transcript.append(Message("user", CUT))
+                    if on_tools:
+                        on_tools(completion.content)
+                    self.step(
+                        ctx,
+                        "error",
+                        "No cabía en un mensaje y se ha perdido: lo repite más corto",
+                        {"text": completion.content, "tokens": completion.completion_tokens},
+                        completion.latency_ms,
+                    )
+                    persist()
+                    continue
                 text = without_name(_CALL_MARKUP.sub("", completion.content).strip())
+                if text and completion.truncated:
+                    text = f"{text}\n\n{CUT_HERE}"
                 if not text and not nudged:
                     nudged = True
                     transcript.append(Message("user", "No has escrito nada. Da ahora tu respuesta final."))
@@ -281,12 +307,17 @@ class AgentRunner:
         return row["id"] if row and row["status"] == "interrupted" and row["level"] >= 2 else None
 
     # ── Contexto ─────────────────────────────────────────────────────
+    def _wider(self, override: PartialProfile, agent_id: str) -> PartialProfile:
+        """Tras un corte, el doble de sitio para la respuesta si la ventana lo permite."""
+        profile = self._models.profile(f"agent:{agent_id}", override)
+        return override.model_copy(update={"max_tokens": max(profile.max_tokens, min(2 * profile.max_tokens, profile.num_ctx // 2))})
+
     def _fit(self, transcript: list[Message], specs: list[ToolSpec], override: PartialProfile, agent_id: str) -> list[Message]:
         """Ajusta la conversación a la ventana del modelo: primero adelgaza resultados antiguos, luego descarta turnos."""
         profile = self._models.profile(f"agent:{agent_id}", override)
         room = (
             profile.num_ctx
-            - profile.max_tokens
+            - profile.reply_room
             - 300
             - estimate_tokens(dumps([s.parameters for s in specs]))
             - sum(estimate_tokens(s.description) + 12 for s in specs)
