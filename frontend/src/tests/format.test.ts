@@ -72,6 +72,8 @@ describe('citas', () => {
   it('cuenta con palabras los horarios que crea un recordatorio', () => {
     expect(schedule('0 9 3 5 *')).toBe('Cada 3 de mayo a las 9:00')
     expect(schedule('30 2,10,18 * * *')).toBe('Cada día a las 2:30, 10:30 y 18:30')
+    expect(schedule('15 1,13 * * *')).toBe('Cada día a la 1:15 y 13:15')
+    expect(schedule('0 1 * * 1')).toBe('Cada lunes a la 1:00')
     expect(schedule('0 * * * *')).toBe('Cada hora en punto')
     expect(schedule('0 9 1 * *')).toBe('El día 1 de cada mes a las 9:00')
   })

@@ -6,7 +6,7 @@ Cada agente es un oficio: sus instrucciones, sus herramientas y su techo de perm
 
 | Agente | Qué hace | Techo | Entrega |
 |---|---|---|---|
-| **JARVIS** | Habla contigo, decide quién hace cada cosa, supervisa y presenta | 2 | Respuestas y resultados de misiones |
+| **JARVIS** | Habla contigo, decide quién hace cada cosa, supervisa y presenta. Programa tus recordatorios | 2 | Respuestas y resultados de misiones |
 | **Investigador** | Busca en tus documentos y, si lo autorizas, en la web. Contrasta fuentes | 4 | Hallazgos con citas y contradicciones |
 | **Programador** | Escribe código y pruebas, las ejecuta y corrige | 3 | Código que pasa sus pruebas |
 | **Analista** | Consulta CSV, Excel y bases de datos con SQL, dibuja gráficos | 3 | Cifras que salen de una consulta |

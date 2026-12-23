@@ -31,11 +31,13 @@ sys.path.insert(0, str(ROOT / "backend"))
 import httpx  # noqa: E402
 from jarvis.bootstrap import build  # noqa: E402
 from jarvis.chat.context import nudges  # noqa: E402
+from jarvis.chat.service import NAME, Title  # noqa: E402
 from jarvis.core.config import Config  # noqa: E402
 from jarvis.core.errors import JarvisError  # noqa: E402
 from jarvis.core.services import Services  # noqa: E402
 from jarvis.core.settings import PartialProfile  # noqa: E402
-from jarvis.core.util import one_line, today  # noqa: E402
+from jarvis.core.util import local_now, one_line, today  # noqa: E402
+from jarvis.core.when import understand  # noqa: E402
 from jarvis.llm.base import Completion, Message, ToolCall  # noqa: E402
 from jarvis.memory.service import EXTRACT_PROMPT, RELATION_PROMPT, Extraction, Verdict  # noqa: E402
 from jarvis.orchestrator import prompts  # noqa: E402

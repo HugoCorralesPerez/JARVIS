@@ -8,7 +8,7 @@ Ordenado por lo que más aportaría. Nada de esto está empezado: si algo aparec
 |---|---|---|
 | Leer documentos escaneados | Hoy un PDF sin texto se rechaza | El reconocimiento de texto de macOS (Vision) es gratuito y local. Un lector más en `knowledge/parsers.py` |
 | Entender imágenes | Qwen 3.5 admite imágenes y JARVIS no se las pasa | Adjuntos de imagen en el chat y en `llm/ollama.py` |
-| Calendario y recordatorios del Mac | Los plazos de los proyectos viven solo en JARVIS | Herramientas de nivel 0 para leer y de nivel 2 para escribir, con el permiso de macOS |
+| Calendario y recordatorios del Mac | Los plazos y los recordatorios viven solo en JARVIS | Herramientas de nivel 0 para leer y de nivel 2 para escribir, con el permiso de macOS |
 | Copia cifrada | Las copias van sin cifrar | Contraseña elegida por ti y guardada en el llavero |
 
 ## Después

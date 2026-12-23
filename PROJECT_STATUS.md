@@ -2,7 +2,7 @@
 
 Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se ha probado.
 
-**Fase actual:** entrega de la versión 0.1.0. El producto funciona; quedan los remates de «Próximos pasos».
+**Fase actual:** versión 0.1.0 entregada. El producto funciona.
 
 ## Qué funciona, por fases
 
@@ -11,8 +11,8 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 | 0 · Arquitectura | Investigación y diseño justificados en [ARCHITECTURE.md](docs/ARCHITECTURE.md) | — |
 | 1 · Cerebro | Chat con herramientas y citas, memoria con contradicciones y olvido real, búsqueda en documentos por palabras y significado | Los PDF escaneados y las imágenes no se leen |
 | 2 · Agentes | Siete agentes, dependencias, auditoría punto por punto, correcciones y continuación tras un corte. Una misión real completa: 53 segundos, informe con las cifras exactas | Con un modelo de 4B conviene pedir cosas concretas; el texto puede llevar alguna errata |
-| 3 · Herramientas | 31 herramientas, cinco niveles de permiso, código aislado sin red | — |
-| 4 · Automatizaciones | Horarios, sucesos, condiciones, reintentos, constructor visual | Solo se ejecutan con JARVIS abierto. No hay recordatorios de una sola vez |
+| 3 · Herramientas | 34 herramientas, cinco niveles de permiso, código aislado sin red | — |
+| 4 · Automatizaciones | Recordatorios desde el chat, horarios, sucesos, condiciones, reintentos, constructor visual | Solo se ejecutan con JARVIS abierto; un aviso atrasado llega al abrirlo |
 | 5 · Proyectos | Kanban, lista, calendario, cronograma, panel, y de una frase a un plan | Los plazos no pasan al Calendario del Mac |
 | 6 · Interfaz | Ocho secciones, probadas en Google Chrome | No se ha probado en Safari ni en Firefox |
 | 7 · Modelos | Ollama dentro del proyecto, modelo por agente, límites y métricas | El modelo de 9B no mejora al de 4B en este Mac: queda instalado como opción. El conector de modelos externos está apagado y solo se ha probado con un servidor simulado |
@@ -24,7 +24,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 ## Limitaciones conocidas
 
 - **Internet está apagado de fábrica.** Encendido, cada consulta pide permiso. Las fuentes web se han probado con respuestas simuladas, no contra los sitios reales.
-- **«Recuérdame mañana a las 9…»** no tiene herramienta propia: hay que crear una tarea con fecha o una automatización. No se ha comprobado qué contesta el modelo si se lo pides en el chat.
+- **Los recordatorios suenan con JARVIS abierto.** Si estaba cerrado, llegan al abrirlo y dicen para cuándo eran. Cuando una frase da varios momentos a la vez, la interpreta el modelo: conviene leer la confirmación.
 - **Memoria del modelo de 4B:** al comparar dos recuerdos acierta 43 de 47 casos. Si da uno por viejo sin motivo, en Knowledge → Memoria está «Sigue siendo cierto».
 - **Los datos no van cifrados** en `data/` ni en las copias. Activa FileVault.
 - **JARVIS no arranca solo con el Mac:** habría que tocar archivos fuera del proyecto. Se explica en [INSTALLATION.md](docs/INSTALLATION.md).

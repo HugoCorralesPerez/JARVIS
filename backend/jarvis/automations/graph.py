@@ -11,7 +11,7 @@ from cronsim import CronSim, CronSimError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..core.errors import Invalid, explain
-from ..core.util import MONTHS, WEEKDAYS, human_moment, local_now, local_tz, strip_accents
+from ..core.util import MONTHS, WEEKDAYS, human_moment, human_time, local_now, local_tz, strip_accents
 from ..projects.schedule import topological
 from ..projects.service import Priority
 
@@ -466,8 +466,10 @@ def describe(node: Node) -> str:
         return near + human_moment(moment)
     cron = node.config["cron"]
     minute, hour, day, month, weekday = cron.split()
-    hours = [f"{int(h)}:{int(minute):02}" for h in hour.split(",")] if minute.isdigit() and re.fullmatch(r"[\d,]+", hour) else []
-    at = f"a las {' y '.join([', '.join(hours[:-1]), hours[-1]] if len(hours) > 1 else hours)}" if hours else ""
+    first, *more = (
+        [human_time(int(h), int(minute)) for h in hour.split(",")] if minute.isdigit() and re.fullmatch(r"[\d,]+", hour) else [""]
+    )
+    at = " y ".join([", ".join([first, *(h.split()[-1] for h in more[:-1])]), more[-1].split()[-1]]) if more else first
     if minute.isdigit() and (hour, day, month, weekday) == ("*", "*", "*", "*"):
         return "cada hora" + (f", en el minuto {int(minute)}" if int(minute) else " en punto")
     match (day.isdigit(), month.isdigit(), weekday):

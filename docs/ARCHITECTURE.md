@@ -20,7 +20,7 @@ flowchart TB
 
 | Carpeta (`backend/jarvis/`) | Responsabilidad |
 |---|---|
-| `core/` | Base de datos y migraciones, ajustes, bus de sucesos, ocultación de secretos, búsqueda, vectores, registros y métricas |
+| `core/` | Base de datos y migraciones, ajustes, bus de sucesos, ocultación de secretos, búsqueda, vectores, fechas dichas en español, registros y métricas |
 | `llm/` | Puerta única a los modelos: elige modelo por papel, reparte la GPU, reintenta, mide. Conectores de Ollama y de cualquier API compatible con OpenAI. Descargas que se reanudan |
 | `tools/` | Catálogo de herramientas, permisos, autorizaciones ligadas a la acción exacta, espacio de trabajo y recinto aislado |
 | `agents/` | Definición del equipo, bucle de razonamiento y herramientas, límites, pausa y cancelación |

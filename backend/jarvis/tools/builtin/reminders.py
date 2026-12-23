@@ -41,25 +41,23 @@ def _heard(ctx: ToolContext) -> Said | None:
     if not ctx.conversation_id:
         return None
     rows = ctx.services.db.all(
-        "SELECT role, content FROM messages WHERE conversation_id = ? AND role IN ('user', 'assistant') AND content <> '' ORDER BY seq DESC LIMIT 3",
+        "SELECT role, content, meta FROM messages WHERE conversation_id = ? AND content <> '' ORDER BY seq DESC LIMIT 5",
         (ctx.conversation_id,),
     )
-    request = reminder_text([(r["role"], r["content"]) for r in reversed(rows)])
+    request = reminder_text(rows[::-1])
     return understand(request, local_now()) if request else None
 
 
 def _agreed(ctx: ToolContext, args: ReminderCreateArgs) -> Said:
     """Cuándo. Si tu frase lo dice claro, manda la frase: un modelo pequeño se equivoca al copiar una de cada cuatro."""
     clock_time = re.sub(r"^(\d)(?=[:.h])", r"0\1", args.time.strip()).replace(".", ":").replace("h", ":")
-    asked = Said(args.date.strip(), clock_time, args.in_minutes or 0, args.repeat, args.every_hours or 0)
     if heard := _heard(ctx):
         if heard.problem:
             raise Invalid(heard.problem)
         if not heard.complete:
-            raise Invalid("El usuario no ha dicho la hora: pregúntasela")
-        if not heard.agrees(asked):
-            return heard
-    return asked
+            raise Invalid(f"El usuario no ha dicho {heard.missing}: pregúntaselo")
+        return heard.heard_as(clock_time)
+    return Said(args.date.strip(), clock_time, args.in_minutes or 0, args.repeat, args.every_hours or 0)
 
 
 def _pending(ctx: ToolContext) -> Rows:

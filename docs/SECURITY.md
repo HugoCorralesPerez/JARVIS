@@ -9,7 +9,7 @@ Cada herramienta tiene un nivel, y cada agente un techo. La lista completa está
 | Nivel | Qué permite | De fábrica | ¿Puede ser automático? |
 |---|---|---|---|
 | 0 | Consultar | Automático | Sí |
-| 1 | Crear archivos en el espacio de trabajo, tareas y proyectos | Automático | Sí |
+| 1 | Crear archivos en el espacio de trabajo, tareas, proyectos y recordatorios | Automático | Sí |
 | 2 | Modificar o borrar algo que ya existe | Pregunta | **Nunca** |
 | 3 | Ejecutar código, scripts, comandos y pruebas, aislados | Pregunta | Sí, si lo decides en Settings → Permisos |
 | 4 | Salir a internet | Pregunta | **Nunca** |

@@ -21,7 +21,7 @@ Se abre en <http://127.0.0.1:8420>. La primera orden descarga los modelos (unos 
 | Sección | Para qué |
 |---|---|
 | **Command Center** | Pedir algo, ver qué está pasando y qué espera tu respuesta. Los paneles se ordenan a tu gusto |
-| **Chat** | Conversar con contexto, herramientas, citas a tus documentos y voz |
+| **Chat** | Conversar con contexto, herramientas, citas a tus documentos, recordatorios y voz |
 | **Agents** | El equipo: siete oficios con sus instrucciones, herramientas y permisos. Puedes crear los tuyos |
 | **Projects** | Kanban, lista, calendario, cronograma y panel. Una frase se convierte en un plan con tareas, fechas y dependencias |
 | **Automation** | «Cuando ocurra X, haz Y», con constructor visual, historial y reintentos |

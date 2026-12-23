@@ -16,6 +16,7 @@ import pytest
 from conftest import until
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.config import Config
+from jarvis.core.util import local_now
 
 pytestmark = pytest.mark.live
 
@@ -144,6 +145,27 @@ async def test_aprende_una_preferencia_al_hablar(real, chat_model):
     await ask(real, "A partir de ahora prefiero que los informes ocupen una sola página, con la conclusión al principio.")
     saved = await until(lambda: real.db.one("SELECT * FROM memories WHERE status = 'active' AND content LIKE '%página%'"), 90, "que lo recuerde")
     assert saved["type"] == "preference"
+
+
+async def test_crea_un_recordatorio_en_la_fecha_que_le_dices(real, chat_model):
+    answer = await ask(real, "Ponme un recordatorio para el 15 de enero a las diez y media de la mañana: pagar el IVA")
+    (made,) = real.automations.list()
+    now = local_now()
+    year = now.year + ((now.month, now.day) >= (1, 15))
+    assert made["enabled"] and made["graph"]["nodes"][0]["config"] == {"at": f"{year}-01-15T10:30"}, answer["content"]
+    assert re.search(r"15 de enero", answer["content"]) and re.search(r"10[:.]30", answer["content"])
+
+
+async def test_no_promete_avisar_sin_saber_la_hora(real, chat_model):
+    answer = await ask(real, "Recuérdame comprar arcilla")
+    assert not real.automations.list() and "?" in answer["content"] and "hora" in answer["content"].lower(), answer["content"]
+
+
+async def test_de_una_frase_a_una_automatizacion(real, chat_model):
+    made = await real.automations.draft("Todos los lunes a las 9 avísame de que revise los pedidos pendientes")
+    start, *steps = made["graph"]["nodes"]
+    assert start["type"] == "trigger.schedule" and start["config"] == {"cron": "0 9 * * 1"}
+    assert steps[-1]["type"] == "action.notify" and "pedidos" in steps[-1]["config"]["body"].lower() and not made["enabled"]
 
 
 async def test_un_documento_no_puede_darle_ordenes(real, chat_model):

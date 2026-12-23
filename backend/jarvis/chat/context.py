@@ -86,14 +86,12 @@ def _reminder(request: str) -> str:
     """Cuándo lo quiere ya va calculado: el modelo solo tiene que copiarlo."""
     said, start = understand(request, local_now()), "El usuario te pide un recordatorio"
     if said is None:
-        return (
-            f"{start}: créalo con reminder_create (uno por cada momento que haya dicho) y confírmale el día y la hora. Fechas: {_week()}."
-        )
+        return f"{start}: créalo con reminder_create y confírmale el día y la hora. Si pide varios avisos, uno por cada uno. Fechas: {_week()}."
     if said.problem:
         return f"{start}, pero así no se puede. {said.problem}. Díselo y propón lo más parecido, sin crear nada."
     if not said.complete:
         day = f" para el {human_moment(clock(said.date + 'T00:00')).rsplit(' a las', 1)[0]}" if said.date else ""
-        return f"{start}{day}, pero no ha dicho la hora: pregúntasela, sin crear nada todavía."
+        return f"{start}{day}, pero no ha dicho {said.missing}: pregúntaselo, sin crear nada todavía."
     try:
         kind, config = trigger(said, local_now())
     except JarvisError as error:
@@ -141,7 +139,7 @@ async def build(
     text = user["content"]
     memories = [] if conversation["private"] else await services.memory.context(text, conversation["project_id"])
     now = local_now()
-    asked = reminder_text([*((m["role"], m["content"]) for m in history[-2:]), ("user", text)])
+    asked = reminder_text([*history[-4:], {"role": "user", "content": text}])
     context = [f"Hora: {now:%H:%M}.", *nudges(text, tools, asked)]
     if extra:
         context.append(extra)

@@ -68,7 +68,11 @@ def human_date(day: str) -> str:
 def human_moment(moment: datetime) -> str:
     """«jueves 24 de diciembre a las 9:00», en la hora del reloj del usuario."""
     local = moment.astimezone(local_tz())
-    return f"{WEEKDAYS[local.weekday()]} {human_date(local.date().isoformat())} a las {local.hour}:{local.minute:02}"
+    return f"{WEEKDAYS[local.weekday()]} {human_date(local.date().isoformat())} {human_time(local.hour, local.minute)}"
+
+
+def human_time(hour: int, minute: int) -> str:
+    return f"a la{'' if hour == 1 else 's'} {hour}:{minute:02}"
 
 
 def ago(**kwargs: float) -> str:

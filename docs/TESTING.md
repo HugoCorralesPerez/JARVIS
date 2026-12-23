@@ -22,6 +22,7 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | Misiones | `test_missions.py` | Dependencias, correcciones del auditor, cambio de agente, límites, pausa, cancelación y **continuar tras un apagón** |
 | Chat | `test_chat.py` | Herramientas, contexto, resumen de conversaciones largas, errores del modelo |
 | Automatizaciones | `test_automations.py` | Horarios, sucesos, condiciones, reintentos, bucles, permisos previos, continuar tras un fallo |
+| Recordatorios | `test_reminders.py` | Más de setenta formas de decir cuándo, lo que falta por decir, fechas pasadas, avisos atrasados y un modelo que copia mal la fecha |
 | Proyectos | `test_projects.py` | Dependencias circulares, camino crítico, retrasos, informes |
 | Herramientas | `test_tools.py` | Cada una, con datos reales y con entradas hostiles |
 | Modelos | `test_llm.py` | Reintentos, formatos no válidos, descargas que se cortan y continúan, límite de gasto externo |
@@ -31,7 +32,7 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | Documentación | `test_docs.py` | La referencia coincide con el código y los enlaces existen |
 | Interfaz, piezas | `frontend/src/tests/` | Fechas, horarios, flujos, gráficos, textos |
 | Interfaz, completa | `frontend/e2e/` | Un navegador de verdad hace lo que harías tú: conversar, autorizar, crear un proyecto, construir un flujo, matar el servidor a mitad de una misión… |
-| Modelos reales | `test_real.py` | Buscar por significado, detectar contradicciones, citar, ignorar órdenes ocultas y completar una misión cuyas cifras comprueba la propia prueba |
+| Modelos reales | `test_real.py` | Buscar por significado, detectar contradicciones, citar, crear un recordatorio en su fecha, preguntar la hora si falta, ignorar órdenes ocultas y completar una misión cuyas cifras comprueba la propia prueba |
 
 ## Cómo están hechas
 

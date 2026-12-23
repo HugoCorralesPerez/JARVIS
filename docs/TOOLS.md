@@ -18,6 +18,7 @@ Lo único que un agente puede hacer es usar estas herramientas. Cada una valida 
 | **Consultar la memoria** `memory_search` | Busca en lo que sabes del usuario, sus preferencias, decisiones y proyectos. | `query`*: texto | JARVIS, Investigador, Estratega |
 | **Ver un proyecto** `project_details` | Detalle de un proyecto: objetivos, problemas y tareas con sus identificadores. | `project`*: texto | JARVIS, Estratega, Gestor |
 | **Ver proyectos** `projects_overview` | Resumen de todos los proyectos con su avance, retrasos y fin previsto. | — | JARVIS, Estratega, Gestor |
+| **Ver recordatorios** `reminders_list` | Recordatorios y avisos pendientes, con su día y su hora. | — | JARVIS |
 | **Ver tareas pendientes** `tasks_pending` | Tareas abiertas de todos los proyectos, primero las vencidas. | — | JARVIS, Gestor |
 
 ## Nivel 1: crear en el espacio de trabajo
@@ -33,6 +34,7 @@ Lo único que un agente puede hacer es usar estas herramientas. Cada una valida 
 | **Crear proyecto** `project_create` | Crea un proyecto vacío. Para uno con tareas ya planificadas usa project_plan. | `name`*: texto ≤ 120; `description`: texto ≤ 2000; `objectives`: lista de texto; `due_date`: texto o null | Gestor |
 | **Planificar proyecto** `project_plan` | Convierte un objetivo en un proyecto con tareas, dependencias y estimaciones. | `instruction`*: texto; `due_date`: texto o null | JARVIS, Estratega |
 | **Informe de proyecto** `project_report` | Genera el informe de un proyecto con sus datos reales y lo guarda. | `project`*: texto | JARVIS, Gestor |
+| **Crear recordatorio** `reminder_create` | Programa un aviso para el usuario en un día y una hora, una vez o repetido. | `text`*: texto ≤ 160; `date`: texto; `time`: texto; `in_minutes`: entero 1–525600 o null; `repeat`: `no` · `daily` · `weekdays` · `weekly` · `monthly` · `yearly`; `every_hours`: `1` · `2` · `3` · `4` · `6` · `8` · `12` o null | JARVIS |
 | **Crear tarea** `task_create` | Añade una tarea a un proyecto. | `project`*: texto; `title`*: texto ≤ 200; `description`: texto ≤ 4000; `priority`: `low` · `medium` · `high` · `critical`; `due_date`: texto o null; `estimate_hours`: número o null; `agent`: texto | JARVIS, Estratega, Gestor |
 | **Actualizar tarea** `task_update` | Cambia el estado, la prioridad, la fecha o el resultado de una tarea. | `task_id`*: texto; `status`: `backlog` · `todo` · `in_progress` · `review` · `blocked` · `done` · `cancelled` o null; `priority`: `low` · `medium` · `high` · `critical` o null; `due_date`: texto o null; `result`: texto o null | JARVIS, Gestor |
 
@@ -43,6 +45,7 @@ Lo único que un agente puede hacer es usar estas herramientas. Cada una valida 
 | **Mover a la papelera** `files_delete` | Mueve un archivo o carpeta a la papelera del espacio de trabajo. | `path`*: texto | Programador |
 | **Modificar archivo** `files_edit` | Sustituye un fragmento exacto de un archivo existente por otro texto. Sube al nivel 2 si el archivo ya existe. | `path`*: texto; `find`*: texto; `replace`*: texto | Programador |
 | **Olvidar** `memory_forget` | Elimina para siempre un recuerdo. Busca antes su id con memory_search. | `memory_id`*: entero | JARVIS |
+| **Quitar recordatorio** `reminder_cancel` | Elimina un recordatorio pendiente. | `reminder`*: texto | JARVIS |
 
 ## Nivel 3: ejecutar procesos controlados
 

@@ -37,12 +37,15 @@ export function date(value: string | number | null | undefined): string {
 export const time = (value: string) => clock.format(toDate(value))
 export const dateTime = (value: string | number) => full.format(toDate(value))
 
+/** «a las 9:00», «a la 1:30». */
+const at = (hour: number | string, minute: number | string) => `a la${+hour === 1 ? '' : 's'} ${+hour}:${String(minute).padStart(2, '0')}`
+
 /** «jueves, 24 de diciembre, a las 9:00». El año solo si la fecha queda lejos. */
 export function moment(value: string): string {
   const when = toDate(value)
   if (Number.isNaN(when.getTime())) return ''
   const far = Math.abs(when.getTime() - Date.now()) > 180 * 86_400_000
-  return `${weekDay.format(when)}${far ? ` de ${when.getFullYear()}` : ''}, a las ${when.getHours()}:${String(when.getMinutes()).padStart(2, '0')}`
+  return `${weekDay.format(when)}${far ? ` de ${when.getFullYear()}` : ''}, ${at(when.getHours(), when.getMinutes())}`
 }
 
 export function ago(value: string | null | undefined, now = Date.now()): string {
@@ -86,20 +89,20 @@ export function schedule(cron: string): string {
   const names = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo']
   const fixed = (v?: string): v is string => !!v && /^\d+$/.test(v)
   if (fixed(month) && fixed(dayOfMonth) && weekday === '*' && fixed(hour) && fixed(minute))
-    return `Cada ${dayMonth.format(new Date(2028, +month - 1, +dayOfMonth))} a las ${hour}:${minute.padStart(2, '0')}`
+    return `Cada ${dayMonth.format(new Date(2028, +month - 1, +dayOfMonth))} ${at(hour, minute)}`
   if (minute === '0' && hour === '*' && dayOfMonth === '*' && month === '*' && weekday === '*') return 'Cada hora en punto'
-  const hours = hour?.includes(',') && fixed(minute) && dayOfMonth === '*' && month === '*' && weekday === '*' ? hour.split(',').map((h) => `${h}:${minute.padStart(2, '0')}`) : []
-  if (hours.length) return `Cada día a las ${hours.slice(0, -1).join(', ')} y ${hours.at(-1)}`
+  const hours = hour?.includes(',') && fixed(minute) && dayOfMonth === '*' && month === '*' && weekday === '*' ? hour.split(',').map((h) => at(h, minute)) : []
+  if (hours.length) return `Cada día ${hours.map((h, n) => (n ? h.split(' ').at(-1) : h)).join(', ').replace(/, ([^,]+)$/, ' y $1')}`
   if (month !== '*') return cron
   const every = minute?.match(/^\*\/(\d+)$/)
   if (every && hour === '*' && dayOfMonth === '*' && weekday === '*') return `Cada ${every[1]} minutos`
   if (!fixed(minute)) return cron
   if (hour === '*' && dayOfMonth === '*' && weekday === '*') return `Cada hora, en el minuto ${minute}`
   if (!fixed(hour)) return cron
-  const at = `a las ${hour}:${minute.padStart(2, '0')}`
-  if (dayOfMonth === '*' && weekday === '*') return `Cada día ${at}`
-  if (dayOfMonth === '*' && weekday === '1-5') return `De lunes a viernes ${at}`
-  if (dayOfMonth === '*' && fixed(weekday)) return `Cada ${names[+weekday]} ${at}`
-  if (weekday === '*' && fixed(dayOfMonth)) return `El día ${dayOfMonth} de cada mes ${at}`
+  const time = at(hour, minute)
+  if (dayOfMonth === '*' && weekday === '*') return `Cada día ${time}`
+  if (dayOfMonth === '*' && weekday === '1-5') return `De lunes a viernes ${time}`
+  if (dayOfMonth === '*' && fixed(weekday)) return `Cada ${names[+weekday]} ${time}`
+  if (weekday === '*' && fixed(dayOfMonth)) return `El día ${dayOfMonth} de cada mes ${time}`
   return cron
 }

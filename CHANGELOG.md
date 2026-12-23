@@ -4,13 +4,13 @@
 
 Primera versión completa.
 
-**Núcleo.** Base de datos única con migraciones y copias automáticas. Puerta de modelos con selección por agente, reintentos, límites y métricas. 31 herramientas con cinco niveles de permiso y ejecución aislada.
+**Núcleo.** Base de datos única con migraciones y copias automáticas. Puerta de modelos con selección por agente, reintentos, límites y métricas. 34 herramientas con cinco niveles de permiso y ejecución aislada.
 
 **Cerebro.** Conversaciones con herramientas, adjuntos, citas y modo privado. Memoria con reglas de relevancia, contradicciones, versiones y olvido real. Conocimiento con búsqueda por palabras y por significado en más de diez formatos.
 
 **Equipo.** Siete agentes y misiones con planificación, dependencias, comprobaciones, auditoría, correcciones, pausa y continuación tras un apagón.
 
-**Organización.** Proyectos con cinco vistas y calendario calculado. Automatizaciones con 14 bloques, constructor visual y biblioteca.
+**Organización.** Proyectos con cinco vistas y calendario calculado. Automatizaciones con 15 bloques, constructor visual y siete plantillas. Recordatorios desde el chat: «recuérdame llamar al gestor mañana a las 9».
 
 **Voz.** Dictado y lectura en local, siempre a petición.
 
@@ -26,6 +26,12 @@ Primera versión completa.
 - El Auditor llegó a aprobar un trabajo con una nota de 5 sobre 100. Ya no pone nota: repasa punto por punto y no puede contradecirse.
 - Al guardar un recuerdo, el modelo añadía detalles que nadie había dicho. Esos recuerdos quedan como propuesta.
 - Un recuerdo dado por viejo se puede recuperar.
+- Al pedir un recordatorio, el modelo se equivocaba de fecha en una de cada cuatro frases. Ahora la calcula el programa.
+- Si una herramienta fallaba, el modelo podía dar el encargo por hecho. Ahora se le dice sin rodeos y, si aun así falla, el chat lo señala debajo de la respuesta.
+- El modelo citaba fuentes que no existían y llamaba «JARVIS» al usuario. Las dos cosas se eliminan del texto.
+- Algunas conversaciones recibían un título que no tenía que ver. El nombre se pide ahora aparte y, si no comparte ninguna palabra con tu mensaje, se usa tu mensaje.
+- La velocidad del modelo salía inflada cuando la respuesta era solo una herramienta.
+- Activar un flujo justo después de editarlo podía decir que estaba incompleto.
 
 ### Seguridad reforzada
 
