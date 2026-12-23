@@ -4,6 +4,8 @@ Un sistema operativo personal asistido por IA que vive en tu Mac. Conversa conti
 
 Todo ocurre en local: los modelos, los datos y la voz. Sin cuentas, sin suscripciones y sin enviar nada fuera.
 
+![Command Center: dos agentes trabajando, las misiones en marcha y las tareas pendientes](docs/capturas/command-center.jpg)
+
 ## Empezar
 
 En un Mac con chip de Apple:
@@ -34,6 +36,13 @@ git clone https://github.com/HugoCorralesPerez/JARVIS.git && cd JARVIS
 | **Knowledge** | Tus documentos y lo que JARVIS sabe de ti, con su origen. Todo se puede corregir y borrar |
 | **Activity** | Cada misión, cada herramienta usada, cada decisión y cada error |
 | **Settings** | Modelos, memoria, permisos, integraciones y voz |
+
+| | |
+|---|---|
+| ![Una conversación que responde con las citas de los documentos](docs/capturas/chat.jpg) **Chat**, con las fuentes de cada dato | ![Tablero kanban de un proyecto](docs/capturas/proyecto.jpg) **Projects**, en su vista kanban |
+| ![Constructor visual de automatizaciones](docs/capturas/automatizacion.jpg) **Automation**, el constructor visual | ![El equipo de agentes](docs/capturas/agentes.jpg) **Agents**, el equipo |
+
+Son capturas de JARVIS funcionando con sus modelos locales. Los datos son los de ejemplo, de un taller de cerámica inventado.
 
 ## Cómo se mantiene bajo control
 
