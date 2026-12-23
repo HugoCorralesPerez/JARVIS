@@ -102,7 +102,20 @@ async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:
 
 
 async def shell_run(ctx: ToolContext, args: ShellArgs) -> ToolResult:
-    return _outcome(ctx, *await _launch(ctx, ctx.services.sandbox.parse(args.command), 60))
+    argv = ctx.services.sandbox.parse(args.command)
+    launched = await _launch(ctx, argv, 60)
+    return _verdict(ctx, *launched) if "pytest" in argv or "--test" in argv else _outcome(ctx, *launched)
+
+
+def _verdict(ctx: ToolContext, result: SandboxResult, created: list[dict[str, Any]]) -> ToolResult:
+    """Lo mismo lance las pruebas con su herramienta o a mano: si pasan o no, y qué mirar si no pasan."""
+    outcome = _outcome(ctx, result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
+    if not result.ok:  # un modelo pequeño ve que la prueba está mal y, aun así, la deja fallando
+        outcome.text += (
+            "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "
+            "Si la prueba espera algo que el encargo no pide, corrige la prueba. Después vuelve a ejecutarlas."
+        )
+    return outcome
 
 
 async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
@@ -116,14 +129,7 @@ async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
         argv = [str(sandbox.node), "--test", *map(str, tests[:50])]
     else:
         raise Invalid("No hay pruebas: crea archivos test_*.py (pytest) o *.test.js (Node)")
-    result, created = await _launch(ctx, argv, 120)
-    outcome = _outcome(ctx, result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
-    if not result.ok:  # un modelo pequeño ve que la prueba está mal y, aun así, la deja fallando
-        outcome.text += (
-            "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "
-            "Si la prueba espera algo que el encargo no pide, corrige la prueba. Después vuelve a ejecutarlas."
-        )
-    return outcome
+    return _verdict(ctx, *await _launch(ctx, argv, 120))
 
 
 def _code_preview(ctx: ToolContext, args: CodeArgs) -> dict[str, Any]:

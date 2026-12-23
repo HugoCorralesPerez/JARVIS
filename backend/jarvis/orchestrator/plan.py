@@ -193,7 +193,7 @@ def verify(
                 check(f"{path.name} es JSON válido", True)
         except (SyntaxError, ValueError) as error:
             check(f"{path.name} es válido", False, str(error)[:160])
-    tests = [c for c in calls if c["tool"] == "tests_run" and c["status"] == "ok"]
+    tests = [c for c in calls if c["tool"] in ("tests_run", "shell_run") and c["status"] == "ok" and "PRUEBAS" in c["summary"][:30]]
     if tests:
         check("Pruebas automáticas", "TODAS LAS PRUEBAS PASAN" in tests[-1]["summary"], tests[-1]["summary"][:160])
     elif any(f.name.startswith("test_") for f in files if f.name in produced):

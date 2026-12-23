@@ -159,6 +159,9 @@ async def test_las_pruebas_dicen_si_pasan_o_no(ready):
     await ready.executor.execute(call("files_edit", path="test_x.py", find="1 == 2", replace="1 == 1"), ctx)
     good = await ready.executor.execute(call("tests_run"), ctx)
     assert "TODAS LAS PRUEBAS PASAN" in good.text[:160]
+    by_hand = await ready.executor.execute(call("shell_run", command="python -m pytest test_x.py -v"), ctx)
+    assert by_hand.text.startswith("TODAS LAS PRUEBAS PASAN"), "lanzadas a mano dicen lo mismo"
+    assert not (await ready.executor.execute(call("shell_run", command="ls"), ctx)).text.startswith("TODAS")
 
 
 async def test_una_biblioteca_que_no_esta_se_dice_al_escribir_y_al_ejecutar(ready):
