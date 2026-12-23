@@ -207,6 +207,19 @@ def test_quien_escribe_archivos_aprovecha_el_sitio_que_sobra(jarvis):
     assert reply(short, write, max_tokens=1000) == 2000 and reply(short, write, num_ctx=4096, max_tokens=512) == 1024
 
 
+async def test_los_datos_inventados_se_confiesan(jarvis, model):
+    """Sin nada que analizar, el Analista se fabricó 50 tareas al azar y sacó estadísticas de ellas."""
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    made = call("code_run", code="import random\nrandom.seed(1)\nprint('media', sum(random.randint(1, 9) for _ in range(50)) / 50)")
+    model.wants(PLAN_FIELD, plan(step("Medir", "analyst")))
+    model.on("Eres el Analista", made, "La media es 5,2 y el rendimiento es bueno.", "Con datos simulados, la media es 5,2.")
+    run = await finish(jarvis, jarvis.missions.create("Mide el rendimiento")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 2 and task["output"].startswith("Con datos simulados")
+    seen = [r.messages[-1].content for r in model.requests if "Eres el Analista" in r.messages[0].content]
+    assert seen[1].startswith("OJO, DATOS SIMULADOS") and "se presentan como reales" in seen[2]
+
+
 async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, model):
     """El ejemplo del propio encargo se quedaba sin prototipo ni informe: la herramienta se cortaba y nadie se enteraba."""
     model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py")))

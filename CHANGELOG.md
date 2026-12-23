@@ -44,6 +44,7 @@ Primera versión completa.
 - El Estratega y el Gestor no podían leer los archivos que dejaba el equipo. Ahora sí.
 - Al presentar el resultado, JARVIS podía decir que había corregido un archivo sin tocarlo. Ahora solo puede corregir su texto, y el programa añade la lista de lo que no se ha hecho.
 - El Auditor rechazaba documentos completos por «estar cortados»: le llegaba un extracto sin decirle que lo era. Ahora se le dice y ve bastante más.
+- El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa, y se le dice cuándo usarlo.
 - Un prototipo podía pasar todas sus pruebas de Python y tener la pantalla muerta por un error en su JavaScript. Ahora se comprueba al escribir la página y otra vez al darla por buena.

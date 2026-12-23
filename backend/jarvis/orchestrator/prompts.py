@@ -18,6 +18,8 @@ Reglas:
 - «depends_on» lista los números de todas las tareas anteriores cuyo resultado hace falta. La tarea final reúne las demás.
 - Un informe lo redacta quien trabaja el contenido: investigador, analista o estratega. El programador, solo para código.
 - No crees tareas de revisión: el auditor comprueba cada resultado automáticamente.
+- Quien programa también prueba lo que hace: no crees otra tarea para probar un programa ni para medir su rendimiento.
+- El analista trabaja con datos que ya existen. Si nadie los tiene, no le des tarea: se los inventaría.
 - No pidas lo que el equipo no puede hacer con sus herramientas (por ejemplo, internet si nadie lo tiene).
 - Escribe en español."""
 

@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from ..core.util import all_required
+from ..tools.registry import MADE_UP
 
 FILE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w-]+\.(?:md|docx|html|txt|py|js|ts|json|csv|xlsx|svg|png|sql|css))\b")
 
@@ -26,6 +27,7 @@ SOURCE = re.compile(
     r"(?i)\b(?:de|del|desde|con|sobre|según|contra|(?:us|le|anali[zc]|resum|revis|mir|consult|abr|compar|proces|carg|interpret|explic|traduc|corrig|audit|extra)\w*)"
     r"\s+(?:(?:el|la|los|las|mi|mis|archivo|fichero|datos|tabla)\s+)*[«\"'`(]*$"
 )
+SIMULATED = re.compile(r"(?i)\b(?:simulad|simulaci|aleatori|al azar|fictici|inventad|de ejemplo|de muestra|de prueba)")
 CLAIM = r"\b(?:(?:cread|guardad|generad|exportad|añadid|redactad)[oa]s?|escrit[oa]s?|creé|guardé|generé|exporté|escribí)\b"
 
 
@@ -199,6 +201,15 @@ def verify(
         check("Pruebas automáticas", "TODAS LAS PRUEBAS PASAN" in tests[-1]["summary"], tests[-1]["summary"][:160])
     elif any(f.name.startswith("test_") for f in files if f.name in produced):
         check("Pruebas ejecutadas", False, "hay pruebas escritas pero no se han ejecutado")
+    if any(c["summary"].startswith(MADE_UP[:20]) for c in calls):
+        names = produced & {f.name for f in files if f.suffix in (".md", ".txt", ".html", ".csv")}
+        written = "\n".join([output, *(f.read_text(encoding="utf-8", errors="replace")[:200_000] for f in files if f.name in names)])
+        said = (
+            ""
+            if SIMULATED.search(written)
+            else "los ha generado un programa al azar y se presentan como reales: di que son simulados o quítalos"
+        )
+        check("Dice que los datos son simulados", not said, said)
     if HOLLOW.fullmatch(output) and not artifacts:
         check("Hay respuesta", False, "la respuesta está vacía o no dice nada")
     return checks

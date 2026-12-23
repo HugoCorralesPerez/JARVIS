@@ -29,6 +29,8 @@ LEVEL_NAMES = {
 }
 
 
+MADE_UP = "OJO, DATOS SIMULADOS: este programa los genera al azar. No son medidas ni datos del usuario. Si los usas, di que son simulados."
+
 _CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
 _CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
 _LISTED = re.compile(r"(?:^[ \t]*(?:[-*][ \t]+)?\[\d{1,2}\](?!\()[^\n]*(?:\n+|\Z)){2,}\Z", re.M)

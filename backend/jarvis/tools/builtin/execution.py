@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from ...core.errors import Invalid
 from ...core.util import clip
-from ..registry import Tool, ToolContext, ToolResult
+from ..registry import MADE_UP, Tool, ToolContext, ToolResult
 from ..sandbox import KIT, WEB_TEST, SandboxResult
 from ..workspace import service_folder, write_file
 
@@ -57,6 +57,7 @@ async def _launch(ctx: ToolContext, argv: list[str], timeout_s: float) -> tuple[
     return result, created
 
 
+_CHANCE = re.compile(r"(?i)\b(?:random|randint|faker)\b|\bsimul|fictici|\bdummy\b")
 _NOT_FOUND = re.compile(r"No module named '([A-Za-z_]\w*)|Cannot find (?:module|package) '((?:@[\w.-]+/)?[A-Za-z_][\w.-]*)'")
 
 
@@ -69,6 +70,11 @@ def _absent(ctx: ToolContext, result: SandboxResult) -> str:
     if packages := sorted({n for _, n in found if n}):
         return f"\n\n{' y '.join(packages)} no está en el entorno aislado y no se puede instalar. Reescribe tu código solo con los módulos de Node (node:http, node:fs, node:test)."
     return ""
+
+
+def made_up(ctx: ToolContext, code: str) -> str:
+    """Quien analiza a veces se fabrica los datos y luego los cuenta como si fueran medidas. Programar con azar, en cambio, es normal."""
+    return MADE_UP if ctx.agent_id != "coder" and _CHANCE.search(code) else ""
 
 
 def _needs_network(result: SandboxResult) -> str:
@@ -94,7 +100,7 @@ async def code_run(ctx: ToolContext, args: CodeArgs) -> ToolResult:
         result, created = await _launch(ctx, [str(ctx.services.sandbox.python), str(script)], args.timeout_s)
     finally:
         script.unlink(missing_ok=True)
-    return _outcome(ctx, result, created)
+    return _outcome(ctx, result, created, made_up(ctx, args.code))
 
 
 async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:

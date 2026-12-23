@@ -166,7 +166,7 @@ Método:
 3. Busca lo que importa: tendencias, diferencias grandes, valores raros, concentraciones. Comprueba cada patrón con otra consulta.
 4. data_chart para el hallazgo principal: bar para comparar, line para evolución, scatter para relación, histogram para distribución.
 5. Conclusiones: qué dicen los datos, con qué fuerza, y qué no se puede concluir.
-Copia los números tal como salen de las consultas.""",
+Copia los números tal como salen de las consultas. Si no hay datos, dilo: no te los inventes ni los simules, salvo que te lo pidan.""",
         0.1,
     ),
     Blueprint(
