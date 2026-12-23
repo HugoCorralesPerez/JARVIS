@@ -660,7 +660,7 @@ button.line:hover,
   gap: 8px;
   padding: 14px 4px 10px;
   color: var(--ink-2);
-  & h3 {
+  & :is(h1, h3) {
     font-size: 19px;
     color: var(--ink);
     letter-spacing: -0.015em;
@@ -674,7 +674,7 @@ button.line:hover,
 }
 .empty.big {
   padding: 5vh 0;
-  & h3 {
+  & :is(h1, h3) {
     font-size: clamp(26px, 3vw, 38px);
     font-stretch: 118%;
     font-weight: 740;

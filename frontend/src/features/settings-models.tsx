@@ -188,10 +188,10 @@ function General({ s, chat }: { s: Settings; chat: string[] }) {
 function Assignments({ s, m, chat }: { s: Settings; m: Models; chat: string[] }) {
   const { data: agents } = useAgents()
   const assign = (role: string, model: string) => {
-    const agent = role.startsWith('agent:') && agents?.find((a) => a.id === role.slice(6))
+    const id = role.startsWith('agent:') && role.slice(6)
     return attempt(
-      agent
-        ? api.patch(`/agents/${agent.id}`, { profile: { ...agent.profile, model: model || null } }).then(() => refresh('/agents', '/models'))
+      id
+        ? api.patch(`/agents/${id}`, { profile: { ...agents!.find((a) => a.id === id)!.profile, model: model || null } }).then(() => refresh('/agents', '/models'))
         : api.patch('/settings/models', { roles: { ...s.models.roles, [role]: { ...s.models.roles[role], model: model || null } } }).then(() => refresh('/settings', '/models')),
       'Modelo asignado',
     )
@@ -224,7 +224,7 @@ function Assignments({ s, m, chat }: { s: Settings; m: Models; chat: string[] })
                     )}
                   </td>
                   <td>
-                    <Select className="s" style={{ width: 250 }} aria-label={`Modelo de ${roleName(a.role, agents)}`} value={own} onChange={(v) => assign(a.role, v)} options={[{ value: '', label: `General (${s.models.default.model})` }, ...[...new Set([...chat, ...(own ? [own] : [])])].map((value) => ({ value, label: value }))]} />
+                    <Select className="s" style={{ width: 250 }} disabled={!!id && !agents} aria-label={`Modelo de ${roleName(a.role, agents)}`} value={own} onChange={(v) => assign(a.role, v)} options={[{ value: '', label: `General (${s.models.default.model})` }, ...[...new Set([...chat, ...(own ? [own] : [])])].map((value) => ({ value, label: value }))]} />
                   </td>
                   <td className="right">{count(a.num_ctx ?? 0)}</td>
                   <td className="right">{decimal(a.temperature ?? 0)}</td>

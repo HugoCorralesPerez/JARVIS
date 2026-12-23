@@ -37,15 +37,31 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
 async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await send(method, path, body)
   sessionStorage.removeItem('renewed')
+  if (method === 'GET') gone.delete(path)
   return response.status === 204 ? (undefined as T) : response.json()
 }
+
+/** Lo eliminado no se vuelve a pedir, aunque su panel tarde un instante en cerrarse. */
+const gone = new Set<string>()
+export const isGone = (path: string) => [...gone].some((g) => path === g || path.startsWith(`${g}/`) || path.startsWith(`${g}?`))
 
 export const api = {
   get: <T>(path: string) => json<T>('GET', path),
   post: <T = unknown>(path: string, body: unknown = {}) => json<T>('POST', path, body),
   patch: <T = unknown>(path: string, body: unknown) => json<T>('PATCH', path, body),
   put: <T = unknown>(path: string, body: unknown) => json<T>('PUT', path, body),
-  delete: <T = unknown>(path: string) => json<T>('DELETE', path),
+  /** Borra un elemento. Se apunta antes de pedirlo: el aviso en directo puede llegar antes que la respuesta. */
+  delete: async <T = unknown>(path: string) => {
+    gone.add(path)
+    try {
+      return await json<T>('DELETE', path)
+    } catch (error) {
+      gone.delete(path)
+      throw error
+    }
+  },
+  /** Vacía una lista, que después se vuelve a leer. */
+  clear: (path: string) => json('DELETE', path),
   raw: (path: string, body: unknown) => send('POST', path, body),
 }
 

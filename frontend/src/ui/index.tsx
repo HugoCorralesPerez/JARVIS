@@ -187,10 +187,11 @@ export function Checks({ items, onPick }: { items: { text: string; ok: boolean; 
   )
 }
 
-export function Empty({ title, big, children }: { title: string; big?: boolean; children?: ReactNode }) {
+export function Empty({ title, big, page, children }: { title: string; big?: boolean; page?: boolean; children?: ReactNode }) {
+  const Title = page ? 'h1' : 'h3'
   return (
     <div className={cx('empty', big && 'big')}>
-      <h3>{title}</h3>
+      <Title>{title}</Title>
       {children}
     </div>
   )

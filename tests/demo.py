@@ -1,6 +1,6 @@
 """Arranca un JARVIS completo con el modelo simulado y datos de ejemplo, en una carpeta temporal.
 
-    backend/.venv/bin/python tests/demo.py --port 8431 [--vacio]
+    backend/.venv/bin/python tests/demo.py --port 8431 [--vacio] [--sin-modelos]
 
 Lo usan las pruebas de la interfaz y sirve para desarrollarla sin tocar tus datos. Al cerrarlo se borra todo.
 """
@@ -109,27 +109,46 @@ def main() -> None:
         model_port = probe.getsockname()[1]
     with tempfile.TemporaryDirectory(prefix="jarvis-demo-") as folder:
         env = {**os.environ, "JARVIS_PORT": str(options.port), "JARVIS_DATA_DIR": f"{folder}/data", "JARVIS_MANAGE_OLLAMA": "0", "JARVIS_OLLAMA_URL": f"http://127.0.0.1:{model_port}"}
-        children = []
+        engine = None
         if not options.sin_modelos:
-            children.append(subprocess.Popen([sys.executable, "-m", "uvicorn", "fake_ollama:app", "--port", str(model_port), "--log-level", "warning"], cwd=ROOT / "tests"))
+            engine = subprocess.Popen([sys.executable, "-m", "uvicorn", "fake_ollama:app", "--port", str(model_port), "--log-level", "warning"], cwd=ROOT / "tests")
             wait(f"http://127.0.0.1:{model_port}/api/version")
-        children.append(subprocess.Popen([sys.executable, "-m", "jarvis"], env=env, cwd=ROOT, stdout=subprocess.DEVNULL))
+
+        def start() -> subprocess.Popen[bytes]:
+            return subprocess.Popen([sys.executable, "-m", "jarvis"], env=env, cwd=ROOT, stdout=subprocess.DEVNULL)
+
+        crashed = False
+
+        def crash(*_: object) -> None:
+            nonlocal crashed
+            crashed = True
+            server.kill()
+
+        server = start()
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        # Un corte en seco, como si se fuera la luz: vuelve a arrancar con los mismos datos.
+        signal.signal(signal.SIGUSR1, crash)
+        key_file = Path(ROOT, ".runtime", f"demo-{options.port}.key")
         try:
             wait(f"http://127.0.0.1:{options.port}/api/health")
             key = Path(folder, "data", "session.key").read_text().strip()
             if not options.vacio:
                 with httpx.Client(base_url=f"http://127.0.0.1:{options.port}", headers={"Authorization": f"Bearer {key}"}, timeout=30) as api:
                     seed(api)
-            Path(ROOT, ".runtime", f"demo-{options.port}.key").write_text(key)
+            key_file.write_text(key)
             print(f"listo http://127.0.0.1:{options.port}", flush=True)
-            children[-1].wait()
+            while server.wait() is not None and crashed:
+                crashed = False
+                time.sleep(1.5)
+                server = start()
+                wait(f"http://127.0.0.1:{options.port}/api/health")
+                print("listo otra vez", flush=True)
         finally:
-            Path(ROOT, ".runtime", f"demo-{options.port}.key").unlink(missing_ok=True)
-            for child in reversed(children):
-                child.terminate()
-            for child in children:
-                child.wait(10)
+            key_file.unlink(missing_ok=True)
+            for child in (server, engine):
+                if child:
+                    child.terminate()
+                    child.wait(10)
 
 
 if __name__ == "__main__":

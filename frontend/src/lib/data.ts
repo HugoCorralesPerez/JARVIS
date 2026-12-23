@@ -1,5 +1,5 @@
 import { QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
-import { api } from './api'
+import { api, isGone } from './api'
 import type { Agent, Overview, Settings } from './types'
 
 export const client = new QueryClient({
@@ -24,7 +24,7 @@ export function useApi<T>(path: string | null, { keep = false, every = false }: 
 }
 
 export function refresh(...prefixes: string[]) {
-  return client.invalidateQueries({ predicate: ({ queryKey: [path] }) => prefixes.some((p) => String(path).startsWith(p)) })
+  return client.invalidateQueries({ predicate: ({ queryKey: [path] }) => prefixes.some((p) => String(path).startsWith(p)) && !isGone(String(path)) })
 }
 
 export const useOverview = () => useApi<Overview>('/overview')

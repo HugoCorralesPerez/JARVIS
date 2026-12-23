@@ -101,8 +101,8 @@ DRAFT = {
     "cron": "0 8 * * 1",
     "event": "",
     "steps": [
-        {"action": "agent", "agent": "manager", "text": "Prepara el plan de la semana con las tareas que vencen antes del domingo.", "title": "El Gestor prepara la semana"},
-        {"action": "notify", "agent": "", "text": "{{nodes.n2.text}}", "title": "Tu semana"},
+        {"kind": "agent", "agent": "manager", "text": "Prepara el plan de la semana con las tareas que vencen antes del domingo.", "title": "El Gestor prepara la semana"},
+        {"kind": "notify", "agent": "", "text": "{{nodes.n2.text}}", "title": "Tu semana"},
     ],
 }
 
@@ -122,7 +122,7 @@ def structured(schema: dict[str, Any], text: str) -> dict[str, Any]:
     if "steps" in fields:
         return DRAFT
     if "relation" in fields:
-        return {"relation": "independiente"}
+        return {"relation": "contradice" if "mañana" in text and "tarde" in text else "independiente"}
     if "action" in fields:
         return {"action": "abort", "agent": "", "instructions": "", "reason": "Prueba"}
     return {}

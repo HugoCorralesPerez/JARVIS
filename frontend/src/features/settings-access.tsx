@@ -270,7 +270,7 @@ export function Voice({ s }: { s: Settings }) {
         title="Historial de voz"
         extra={
           history.data?.length ? (
-            <Button size="s" variant="ghost" icon={Trash2} onClick={() => attempt(api.delete('/voice/history').then(() => refresh('/voice/history')), 'Historial de voz borrado')}>
+            <Button size="s" variant="ghost" icon={Trash2} onClick={() => attempt(api.clear('/voice/history').then(() => refresh('/voice/history')), 'Historial de voz borrado')}>
               Borrar
             </Button>
           ) : undefined

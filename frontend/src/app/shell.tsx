@@ -187,7 +187,7 @@ function Engine() {
 export function NotFound() {
   return (
     <div className="stage">
-      <Empty title="Aquí no hay nada" big>
+      <Empty title="Aquí no hay nada" big page>
         <p>La página que buscas no existe o se ha eliminado.</p>
         <Link to="/" className="btn">
           Volver al inicio

@@ -9,6 +9,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
+_ALWAYS = r"(?:contraseñ[ao]s?|passwords?|passwd|pwd|passphrase)"
+_MAYBE = r"(?:claves?|api[_\s-]?key|secret|token|pin|cvv|cvc|c[oó]digo\s+de\s+(?:acceso|seguridad|verificaci[oó]n))"
+_ABOUT = r"(?:\s+(?!(?:es|is|son)\b)[\w.@/'’-]+){0,6}?"  # «del banco», «de acceso a la tienda»
+_IS = r"\s*(?:\b(?:es|is|son|era)\b|=|:)\s*[\"']?"
+_MIXED = r"(?=[^\s\"',;]*\d)(?=[^\s\"',;]*[^\W\d_])[^\s\"',;]{6,}"  # letras y cifras juntas
+_LOOKS_SECRET = rf"(?:{_MIXED}|\d{{3,8}}\b(?!\s*(?:[^\W\d_]|%|€|\$)|[.,]\d)|[^\s\"',;]*[^\w\s\"',;.()][^\s\"',;]{{3,}})"
+
 _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("clave privada", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)),
     ("token", re.compile(r"\b(?:sk|pk|rk)[-_](?:[A-Za-z0-9]+[-_])*[A-Za-z0-9_-]{16,}")),
@@ -18,12 +25,15 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("clave Google", re.compile(r"\bAIza[A-Za-z0-9_-]{30,}")),
     ("JWT", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")),
     ("credencial en URL", re.compile(r"(?<=://)[^\s/:@]+:[^\s/@]+(?=@)")),
+    # «mi contraseña del banco es …»: tras esta palabra, cualquier valor lo es.
+    ("contraseña", re.compile(rf"(?i)\b{_ALWAYS}{_ABOUT}{_IS}(?P<value>[^\s\"',;]{{4,}})")),
+    # «la clave del wifi es …»: la palabra tiene otros usos («la clave del éxito es trabajar»), así que el valor debe parecerlo.
+    ("contraseña", re.compile(rf"(?i)\b{_MAYBE}{_ABOUT}{_IS}(?P<value>{_LOOKS_SECRET})")),
+    ("contraseña", re.compile(rf"(?i)\b(?:{_ALWAYS}|{_MAYBE})\s+[\"']?(?P<value>{_MIXED})")),
+    # «Gato-2026 es mi contraseña», «uso Gato-2026 como clave»
     (
         "contraseña",
-        re.compile(
-            r"(?i)\b(?:contraseñ[ao]|password|passwd|pwd|clave(?:\s+(?:api|secreta|de\s+acceso))?|api[_\s-]?key|secret|token|pin)\b"
-            r"\s*(?:es|is|=|:)\s*[\"']?(?P<value>[^\s\"',;]{4,})"
-        ),
+        re.compile(rf"(?i)(?P<value>{_MIXED})[\"']?\s+(?:es|is|como|as)\s+(?:(?:mi|la|su|my|the|una|a)\s+)?(?:{_ALWAYS}|{_MAYBE})\b"),
     ),
 ]
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){3,7}(?:\s?[A-Z0-9]{1,4})?\b")

@@ -127,7 +127,7 @@ export function ApprovalCard({ approval, onDone, compact }: { approval: Approval
         <p className="row small" style={{ alignItems: 'flex-start' }}>
           <ShieldAlert size={16} style={{ marginTop: 2, color: 'var(--warm)' }} />
           <span>
-            {approval.kind === 'tool' && <b>Nivel {approval.level}, {LEVELS[approval.level]?.toLowerCase()}. </b>}
+            {approval.kind === 'tool' && !approval.reason.startsWith('Nivel') && <b>Nivel {approval.level}, {LEVELS[approval.level]?.toLowerCase()}. </b>}
             {approval.reason}
           </span>
         </p>
@@ -152,8 +152,8 @@ export function ApprovalCard({ approval, onDone, compact }: { approval: Approval
               {isPlan ? 'Aprobar plan' : 'Permitir'}
             </Button>
             {approval.scopes.includes('run') && (
-              <Button onClick={() => decide(true, 'run')} title="No volverá a preguntar por esta herramienta hasta que termine esta misión">
-                Permitir en toda la misión
+              <Button onClick={() => decide(true, 'run')} title="No volverá a preguntar por esta herramienta hasta que termine este trabajo">
+                {approval.run_kind === 'mission' ? 'Permitir en toda la misión' : 'Permitir hasta que termine'}
               </Button>
             )}
             <Button variant="ghost" onClick={() => setRefusing(true)}>

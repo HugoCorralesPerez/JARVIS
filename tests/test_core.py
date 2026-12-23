@@ -92,6 +92,49 @@ def test_detecta_y_oculta_secretos(name):
         assert FAKE[name].split()[-1].split("@")[0].split(":")[-1] not in hidden, hidden
 
 
+@pytest.mark.parametrize(
+    ("before", "value", "after"),
+    [
+        ("Mi contraseña del banco es ", "Horno-" + "2026-seguro", ""),
+        ("La contraseña de la tienda en línea es ", "gati" + "to", ", no la pierdas"),
+        ("my password for the shop is ", "blue" + "Kiln7", ""),
+        ("La clave del wifi de casa es ", "Taller" + "2026", "."),
+        ("El PIN de la tarjeta es ", "48" + "21", "."),
+        ("El CVV es ", "7" + "41", ""),
+        ("La clave de la alarma: ", "90" + "3144", ""),
+        ("Usuario ana, contraseña ", "Barro" + "77x", ""),
+        ("Uso ", "Barro" + "77x", " como contraseña del correo"),
+        ("", "Barro" + "77x", " es mi clave"),
+        ("El código de acceso del taller es ", "55" + "120", ""),
+    ],
+)
+def test_reconoce_contrasenas_escritas_en_una_frase(before, value, after):
+    text = before + value + after
+    assert find_secrets(text) == ["contraseña"]
+    assert value not in redact(text)
+    assert redact(text).startswith(before)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "La clave del éxito es trabajar en equipo",
+        "La clave es empezar por el catálogo",
+        "La clave del trimestre es llegar a 1200 ventas",
+        "La clave de este mes es 1200 euros de margen",
+        "Quiere un gestor de contraseñas gratuito",
+        "La contraseña debe tener al menos 12 caracteres",
+        "Cambia sus contraseñas cada 90 días",
+        "El token de diseño principal es violeta",
+        "Las reuniones de revisión son los martes a las 10:00",
+        "El pedido PED-2026-118 llega el lunes",
+    ],
+)
+def test_hablar_de_claves_no_es_escribirlas(text):
+    assert find_secrets(text) == []
+    assert redact(text) == text
+
+
 def test_no_confunde_texto_normal_con_secretos():
     for text in ("El token de la sesión caduca en 5 minutos", "Reunión el 12/03/2026 a las 10:30", "Pedido 1234567890123 enviado", "Mi clave para concentrarme es el silencio"):
         assert redact(text) == text, text

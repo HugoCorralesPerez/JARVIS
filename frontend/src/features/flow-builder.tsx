@@ -18,13 +18,14 @@ import {
 import { AlignHorizontalSpaceAround, ArrowLeft, Copy, Ellipsis, History, Play, Plus, Save, Trash2, X } from 'lucide-react'
 import { type DragEvent, memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router'
+import { ApprovalList } from '../app/approval'
 import { api, query } from '../lib/api'
 import { refresh, useAgents, useApi } from '../lib/data'
 import { ago, between, dateTime } from '../lib/format'
 import { STEP_STATUS } from '../lib/labels'
 import { reaches, tidy } from '../lib/graph'
 import { attempt, reason, toast } from '../lib/store'
-import type { AutomationDetail, AutomationRunDetail, Graph, GraphNode, Problem, Project, Sensitive, Tool } from '../lib/types'
+import type { Approval, AutomationDetail, AutomationRunDetail, Graph, GraphNode, Problem, Project, Sensitive, Tool } from '../lib/types'
 import { Button, Checks, confirm, cx, Draft, Field, IconButton, Input, Item, Load, Note, Popover, Status, Switch, useDebounced } from '../ui'
 import { AUTOMATION_STATUS, EnableDialog, toggle } from './automation-parts'
 import { BLOCKS, BlockForm, type Catalog, type Config, type FlowInfo, GROUPS, Info, isAction, isTrigger, outputs, readable, summary, useInfo, variables } from './flow-blocks'
@@ -441,6 +442,7 @@ function Editor({ automation }: { automation: AutomationDetail }) {
 /* ── Una ejecución sobre el lienzo ─────────────────────────────────── */
 function RunView({ automation, id }: { automation: AutomationDetail; id: string }) {
   const run = useApi<AutomationRunDetail>(`/automation-runs/${id}`)
+  const { data: waiting = [] } = useApi<Approval[]>('/approvals?status=pending')
   const [focus, setFocus] = useState<string | null>(null)
   const navigate = useNavigate()
   const r = run.data
@@ -468,6 +470,8 @@ function RunView({ automation, id }: { automation: AutomationDetail; id: string 
     return n?.label || BLOCKS[n?.type ?? '']?.name || node
   }
   const steps = r.nodes.filter((n) => n.status !== 'skipped')
+  // Lo que espera respuesta puede venir del propio flujo o del agente al que encargó un paso.
+  const pending = waiting.filter((a) => a.automation_run_id === id || (a.run_id && r.nodes.some((n) => n.run_id === a.run_id)))
   return (
     <div className="stage flush flow">
       <Bar automation={automation}>
@@ -522,6 +526,7 @@ function RunView({ automation, id }: { automation: AutomationDetail; id: string 
           </header>
           <div className="inspector-body">
             {r.error && <Note tone="bad">{r.error}</Note>}
+            {pending.length > 0 && <ApprovalList items={pending} />}
             {!steps.length && <p className="soft">Aún no ha terminado ningún bloque.</p>}
             {steps.map((n) => (
               <details key={n.id} className="log" open={focus === n.node_id || n.status === 'error' || undefined}>

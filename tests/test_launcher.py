@@ -80,3 +80,21 @@ def test_una_copia_estropeada_no_cambia_nada(launcher, tmp_path):
 def test_ayuda_y_ordenes_desconocidas(launcher):
     assert "setup" in launcher().stdout
     assert launcher("volar").returncode == 1
+
+
+def test_se_cierra_a_tiempo_con_una_ventana_abierta(launcher):
+    """Una pestaña olvidada mantiene viva la conexión en directo: no puede impedir ni retrasar el apagado."""
+    from websockets.sync.client import connect
+
+    assert launcher("start", "--sin-abrir").returncode == 0
+    key = (launcher.data / "session.key").read_text().strip()
+    with connect(launcher.url.replace("http", "ws") + "/api/ws", additional_headers={"Cookie": f"jarvis_session={key}"}, origin=launcher.url) as window:
+        began = time.monotonic()
+        assert launcher("stop").returncode == 0
+        assert time.monotonic() - began < 8
+        with pytest.raises(Exception, match=r"1001|1012|1006|clos"):
+            for _ in range(200):
+                window.recv(timeout=2)
+    assert launcher("status").returncode == 3
+    log = (launcher.data / "logs" / "server.log")
+    assert not log.exists() or "Traceback" not in log.read_text()

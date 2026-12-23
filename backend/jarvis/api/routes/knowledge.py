@@ -65,7 +65,7 @@ async def upload(
         except JarvisError as error:
             rejected.append({"filename": name, "message": error.message})
     if rejected and not accepted:
-        raise Invalid(rejected[0]["message"], details=rejected)
+        raise Invalid(f"{rejected[0]['filename']}: {rejected[0]['message']}", details=rejected)
     return {"documents": accepted, "rejected": rejected}
 
 
