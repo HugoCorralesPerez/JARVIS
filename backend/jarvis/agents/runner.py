@@ -18,7 +18,7 @@ from ..core.errors import JarvisError
 from ..core.events import EventBus
 from ..core.redact import redact, redact_data
 from ..core.settings import PartialProfile, SettingsStore
-from ..core.util import clip, dumps, estimate_tokens, local_now, now_iso, one_line, plain
+from ..core.util import WEEKDAYS, clip, dumps, estimate_tokens, local_now, now_iso, one_line, plain
 from ..llm.base import Message, OnText, ToolCall, ToolSpec
 from ..llm.gateway import NORMAL, ModelGateway
 from ..tools.executor import Outcome, ToolExecutor
@@ -28,12 +28,24 @@ from .registry import COMMON, AgentRegistry
 
 log = logging.getLogger("jarvis.agents")
 
-WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 MAX_REPEATS = 2
 
 SaveState = Callable[[dict[str, Any]], None]
 
+_CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
+_OWN_NAME = re.compile(r"(?i)(^jar[a-z]*vis,[ \t]*|,[ \t]+(?:se[ñn]or[ \t]+)?jar[a-z]*vis\b(?=[ \t]*(?:[.,!?;:…\n]|$)))")
+_ITSELF = re.compile(r"(?i)\b(?:soy|llam\w+|nombre|asistente)\b[^.!?\n]*$")
 _CALL_MARKUP = re.compile(r"<tool_call>.*?(?:</tool_call>|$)|<function=[\w-]+>.*?(?:</function>|$)", re.S)
+
+
+def without_name(text: str) -> str:
+    """«Buenos días, JARVIS» → «Buenos días». Un modelo pequeño llama al usuario por su propio nombre, y pedirle que no lo haga no basta."""
+
+    def drop(match: re.Match[str]) -> str:
+        return match[0] if _ITSELF.search(match.string[: match.start()]) else ""
+
+    clean = "".join(part if i % 2 else _OWN_NAME.sub(drop, part) for i, part in enumerate(_CODE.split(text)))
+    return clean if clean[:1] == text[:1] else clean[:1].upper() + clean[1:]
 
 
 @dataclass
@@ -156,7 +168,7 @@ class AgentRunner:
                     outcome = await self._call(call, ctx, control, repeats, resumed)
                     resumed = False
                     pending.pop(0)
-                    transcript.append(Message("tool", outcome.text, tool_call_id=call.id, tool_name=call.name))
+                    transcript.append(Message("tool", self._told(call, outcome), tool_call_id=call.id, tool_name=call.name))
                     calls.append(
                         {"id": outcome.call_id, "tool": call.name, "status": outcome.status, "summary": one_line(outcome.text, 160)}
                     )
@@ -196,7 +208,7 @@ class AgentRunner:
                         self.step(ctx, "think", one_line(completion.content, 120), {"text": completion.content}, completion.latency_ms)
                     persist()
                     continue
-                text = _CALL_MARKUP.sub("", completion.content).strip()
+                text = without_name(_CALL_MARKUP.sub("", completion.content).strip())
                 if not text and not nudged:
                     nudged = True
                     transcript.append(Message("user", "No has escrito nada. Da ahora tu respuesta final."))
@@ -206,6 +218,13 @@ class AgentRunner:
                 return AgentResult(text or "No he conseguido redactar una respuesta.", steps, calls, model, forced=last)
         finally:
             self._agents.set_activity(agent["id"], "idle")
+
+    def _told(self, call: ToolCall, outcome: Outcome) -> str:
+        """Lo que lee el modelo. Un fallo se dice sin rodeos: si no, da por hecho lo que no se ha hecho."""
+        if outcome.ok or call.name not in self._tools or self._tools.get(call.name).level == 0:
+            return outcome.text
+        again = " Corrige los datos y repítelo; si no puedes, di claramente que no se ha hecho." if outcome.status == "error" else ""
+        return f"NO SE HA HECHO. {outcome.text}{again}"
 
     async def _call(self, call: ToolCall, ctx: ToolContext, control: RunControl, repeats: dict[str, int], resumed: bool) -> Outcome:
         signature = f"{call.name}:{dumps(call.arguments)}"

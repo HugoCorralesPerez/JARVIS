@@ -76,7 +76,6 @@ class Candidate(BaseModel):
 
 
 class Extraction(BaseModel):
-    title: str = Field(description="Título de la conversación, de 3 a 6 palabras", max_length=80)
     memories: list[Candidate] = Field(max_length=4)
 
 
@@ -604,12 +603,11 @@ class MemoryService:
         return len(rows)
 
     # ── Aprendizaje a partir de la conversación ──────────────────────
-    async def learn(self, *, user_text: str, message_id: str, project_id: str | None, wants_title: bool) -> str | None:
-        """Extrae recuerdos del mensaje del usuario. Devuelve un título para la conversación si se pidió."""
+    async def learn(self, *, user_text: str, message_id: str, project_id: str | None) -> None:
+        """Extrae recuerdos del mensaje del usuario, si dice algo que merezca recordarse."""
         settings = self._settings.memory
-        may_learn = settings.enabled and settings.auto_extract and worth_reading(user_text)
-        if not may_learn and not wants_title:
-            return None
+        if not (settings.enabled and settings.auto_extract and worth_reading(user_text)):
+            return
         try:
             extraction = await self._models.structured(
                 "memory",
@@ -620,25 +618,23 @@ class MemoryService:
             )
         except JarvisError as error:
             log.info("No se pudo analizar el mensaje para la memoria: %s", error.message)
-            return None
-        if may_learn:
-            explicit = is_explicit(user_text)
-            for candidate in extraction.memories:
-                await self.remember(
-                    candidate.content,
-                    type=candidate.type,
-                    subject=candidate.subject,
-                    importance=max(candidate.importance, 7) if explicit else candidate.importance,
-                    project_id=project_id if candidate.type in ("project", "episodic") else None,
-                    valid_until=candidate.valid_until,
-                    source_type="conversation",
-                    source_id=message_id,
-                    source_excerpt=user_text,
-                    explicit=explicit,
-                    unverified=not grounded(candidate.content, user_text),  # lo que el modelo añade de su cosecha no se da por cierto
-                    actor="jarvis",
-                )
-        return extraction.title.strip().strip('.«»"') if wants_title else None
+            return
+        explicit = is_explicit(user_text)
+        for candidate in extraction.memories:
+            await self.remember(
+                candidate.content,
+                type=candidate.type,
+                subject=candidate.subject,
+                importance=max(candidate.importance, 7) if explicit else candidate.importance,
+                project_id=project_id if candidate.type in ("project", "episodic") else None,
+                valid_until=candidate.valid_until,
+                source_type="conversation",
+                source_id=message_id,
+                source_excerpt=user_text,
+                explicit=explicit,
+                unverified=not grounded(candidate.content, user_text),  # lo que el modelo añade de su cosecha no se da por cierto
+                actor="jarvis",
+            )
 
     async def record_episode(
         self, content: str, *, source_type: str, source_id: str, project_id: str | None = None, importance: int = 6

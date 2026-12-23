@@ -1,4 +1,4 @@
-"""Avisos persistentes para el usuario y, si lo activa, notificaciones nativas de macOS."""
+"""Avisos persistentes para el usuario y, si lo activa o el aviso lo pide, notificaciones nativas de macOS."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class Notifier:
         self._bus = bus
         self._settings = settings
 
-    def send(self, title: str, body: str = "", *, level: str = "info", link: str = "") -> str:
+    def send(self, title: str, body: str = "", *, level: str = "info", link: str = "", desktop: bool = False) -> str:
         notification_id, title, body = new_id("ntf"), plain(title)[:160], plain(body)[:1000]
         row = {
             "id": notification_id,
@@ -29,7 +29,7 @@ class Notifier:
         }
         self._db.insert("notifications", row)
         self._bus.emit("notification.new", title, data=row, persist=False)
-        if self._settings.general.notify_desktop:
+        if desktop or self._settings.general.notify_desktop:
             # El texto viaja como argumento, no dentro del script: no hay nada que escapar ni inyectar.
             subprocess.Popen(
                 [

@@ -28,7 +28,7 @@ import { ApprovalList } from '../app/approval'
 import { api, query } from '../lib/api'
 import { client, refresh, saveSettings, useAgents, useApi, useSettings } from '../lib/data'
 import { ago, dateTime, daysBetween, decimal, isoDay, plural, short, toDate } from '../lib/format'
-import { ACTIVITY, RUN_STATUS, STEP_STATUS } from '../lib/labels'
+import { ACTIVITY, RUN_STATUS, STEP_STATUS, undone } from '../lib/labels'
 import { attempt, useLive } from '../lib/store'
 import type { Approval, ChatMessage, Conversation, ConversationDetail, Doc, Project, RunDetail, Source, Tool } from '../lib/types'
 import { speak, stopSpeaking, useRecorder, useSpeaking } from '../lib/voice'
@@ -607,6 +607,7 @@ function Answer({ m, last, name }: { m: ChatMessage; last: boolean; name: string
           </div>
         </Note>
       )}
+      {!!meta.tools?.length && <Undone calls={meta.tools} />}
       {!!meta.sources?.length && (
         <ol className="sources" aria-label="Fuentes">
           {meta.sources.map((s) => (
@@ -632,6 +633,18 @@ function Answer({ m, last, name }: { m: ChatMessage; last: boolean; name: string
         <Details m={m} name={name} />
       </footer>
     </>
+  )
+}
+
+/** Lo que intentó crear o cambiar y no salió. Un modelo pequeño puede darlo por hecho al contestar; esto sale del registro. */
+function Undone({ calls }: { calls: NonNullable<ChatMessage['meta']['tools']> }) {
+  const { data: tools } = useApi<Tool[]>('/tools')
+  const missed = undone(calls, tools ?? [])
+  if (!missed.length) return null
+  return (
+    <Note tone="caution">
+      <p>No se ha hecho: {missed.map((t) => t.title.toLowerCase()).join(', ')}.</p>
+    </Note>
   )
 }
 

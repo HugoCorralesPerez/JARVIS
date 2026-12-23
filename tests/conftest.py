@@ -126,8 +126,9 @@ def config(tmp_path: Path) -> Config:
 @pytest.fixture
 def model() -> ScriptedProvider:
     provider = ScriptedProvider()
+    provider.wants("title", {"title": "Conversación de prueba"})
     provider.wants(AUDIT_FIELD, APPROVED)
-    provider.wants(MEMORY_FIELD, {"memories": [], "title": "Conversación de prueba"})
+    provider.wants(MEMORY_FIELD, {"memories": []})
     return provider
 
 

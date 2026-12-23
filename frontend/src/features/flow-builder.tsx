@@ -269,7 +269,8 @@ function Editor({ automation }: { automation: AutomationDetail }) {
   }
   const turn = async (on: boolean) => {
     if (dirty && !(await save())) return
-    await toggle({ ...automation, ...check }, on, setEnabling)
+    const now = await attempt(api.post<typeof check>('/automations/check', { graph })) // la comprobación continua puede ir un paso por detrás
+    if (now) await toggle({ ...automation, ...now }, on, setEnabling)
   }
 
   return (

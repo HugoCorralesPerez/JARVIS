@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..agents.control import Limits, RunControl, Usage
+from ..agents.runner import without_name
 from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFound, RunCancelled, RunPaused, Unavailable
 from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, plain
 from ..llm.base import Message
@@ -944,7 +945,7 @@ class MissionService:
             await control.checkpoint()
             completion = await control.guard(self._s.models.chat("agent:jarvis", messages, run_id=run["id"], override=override))
             control.charge(completion)
-            text = completion.content.strip() or text
+            text = without_name(completion.content.strip()) or text
             if not run["options"]["audit"]:
                 break
             try:

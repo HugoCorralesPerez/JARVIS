@@ -172,7 +172,7 @@ def test_ejecutar_una_tarea_del_proyecto(api, model):
 
 def test_automatizacion_desde_la_biblioteca(api, model):
     catalog = api.get("/api/automations/catalog").json()
-    assert len(catalog["nodes"]) == 14 and len(catalog["library"]) == 6
+    assert len(catalog["nodes"]) == 15 and len(catalog["library"]) == 7
     created = api.post("/api/automations/library/daily-brief").json()
     assert created["enabled"] is False
     enabled = api.post(f"/api/automations/{created['id']}/enable", json={}).json()

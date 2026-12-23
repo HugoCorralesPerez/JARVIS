@@ -166,13 +166,16 @@ async def test_una_conversacion_larga_se_resume_sin_perder_el_hilo(jarvis, model
 
 
 async def test_titulo_automatico_que_respeta_el_tuyo(jarvis, model):
-    model.wants(MEMORY_FIELD, {"title": "Viaje a Oporto", "memories": []})
+    model.wants("title", {"title": "«Viaje a Oporto»."}, {"title": "Filtro de memoria"})
     auto, mine = jarvis.chat.create()["id"], jarvis.chat.create()["id"]
     jarvis.chat.update(mine, {"title": "Mi título"})
     for chat in (auto, mine):
         await say(jarvis, chat, "Quiero organizar un viaje a Oporto")
     await until(lambda: jarvis.chat.conversation(auto)["title"] == "Viaje a Oporto")
     assert jarvis.chat.conversation(mine)["title"] == "Mi título"
+    other = jarvis.chat.create()["id"]
+    await say(jarvis, other, "¿Cuánto cuesta el tren?")
+    await until(lambda: jarvis.chat.conversation(other)["title"] == "¿Cuánto cuesta el tren?", what="un título que hable de la conversación")
 
 
 async def test_buscar_en_el_historial_y_borrar_del_todo(jarvis, model):

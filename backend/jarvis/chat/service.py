@@ -9,10 +9,13 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from pydantic import BaseModel, Field
+
 from ..agents.control import Limits, RunControl
 from ..agents.registry import mentions
+from ..agents.runner import without_name
 from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFound, RunCancelled, Unavailable
-from ..core.util import clip, dumps, loads, new_id, now_iso, one_line
+from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, strip_accents
 from ..llm.base import Message
 from ..llm.gateway import BACKGROUND, INTERACTIVE
 from ..tools.registry import SourceRegistry
@@ -28,10 +31,32 @@ DEFAULT_TITLE = "Nueva conversación"
 DATA_FILES = {".csv", ".tsv", ".xlsx", ".xls", ".json", ".parquet", ".db", ".sqlite", ".sqlite3", ".py", ".js", ".ts", ".sql"}
 SUMMARIZE = """Resume la conversación para poder continuarla sin releerla. Conserva: objetivos del usuario, decisiones, datos concretos (cifras, nombres, fechas), archivos mencionados y lo que quedó pendiente. Máximo 250 palabras, en español, sin comentarios tuyos."""
 
+NAME = """Pones nombre a las conversaciones de un chat para encontrarlas después en una lista. Di de qué trata el mensaje del usuario en 2 a 6 palabras, con sus propias palabras. No contestes al mensaje."""
+
+
+class Title(BaseModel):
+    title: str = Field(description="De qué trata el mensaje, en 2 a 6 palabras", max_length=60)
+
 
 Rows = list[dict[str, Any]]
 Strings = list[str]
 Anything = list[Any]
+
+
+_CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
+_CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
+
+
+_UNDECIDED = re.compile(r"(?i)(?:^|,)[ \t]*(?:se[ñn]or[ \t]+)?\w{0,9}[ \t]*$")  # aún podría acabar en «, JARVIS»
+
+
+def without_phantoms(text: str, known: set[int]) -> str:
+    """Quita las citas a fuentes que no existen: un modelo pequeño a veces numera por costumbre."""
+
+    def keep(match: re.Match[str]) -> str:
+        return match[0] if known.issuperset(int(n) for n in match[1].split(",")) else ""
+
+    return "".join(part if i % 2 else _CITE.sub(keep, part) for i, part in enumerate(_CODE.split(text)))
 
 
 class ChatService:
@@ -295,14 +320,18 @@ class ChatService:
         run_id: str,
         control: RunControl,
     ) -> None:
-        message_id, buffer = assistant["id"], ""
+        message_id, buffer, sent = assistant["id"], "", 0
         sources = SourceRegistry()
         meta: dict[str, Any] = {}
         status, error_text = "complete", ""
 
         def on_text(delta: str) -> None:
-            nonlocal buffer
+            nonlocal buffer, sent
             buffer += delta
+            if _UNDECIDED.search(buffer):
+                return
+            delta = without_name(buffer)[sent:]
+            sent += len(delta)
             self._bus.emit(
                 "chat.delta",
                 persist=False,
@@ -312,8 +341,8 @@ class ChatService:
 
         def on_tools(_: str) -> None:
             # Lo escrito antes de usar una herramienta es una nota de progreso, no la respuesta.
-            nonlocal buffer
-            buffer = ""
+            nonlocal buffer, sent
+            buffer, sent = "", 0
             self._bus.emit(
                 "chat.reset", persist=False, run_id=run_id, data={"message_id": message_id, "conversation_id": conversation["id"]}
             )
@@ -392,6 +421,7 @@ class ChatService:
         finally:
             self._controls.pop(run_id, None)
             self._jobs.pop(run_id, None)
+        text = without_phantoms(without_name(text), {s["n"] for s in sources.items})
         used = {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text) for n in group.split(",")}
         meta["sources"] = [s for s in sources.items if s["n"] in used]
         if error_text:
@@ -447,21 +477,30 @@ class ChatService:
         current = self._db.one("SELECT title, title_locked, private FROM conversations WHERE id = ?", (conversation["id"],))
         if not current or current["private"]:
             return
-        wants_title = not current["title_locked"] and current["title"] == DEFAULT_TITLE
-        try:
-            title = await self._s.memory.learn(
-                user_text=user["content"], message_id=user["id"], project_id=conversation["project_id"], wants_title=wants_title
-            )
-        except JarvisError as error:
-            log.info("Sin aprendizaje en este turno: %s", error.message)
-            title = None
-        if wants_title:
-            self._db.execute(
-                "UPDATE conversations SET title = ? WHERE id = ? AND title_locked = 0",
-                (title or one_line(user["content"], 60), conversation["id"]),
-            )
+        if not current["title_locked"] and current["title"] == DEFAULT_TITLE:
+            title = await self._name(user["content"])
+            self._db.execute("UPDATE conversations SET title = ? WHERE id = ? AND title_locked = 0", (title, conversation["id"]))
             if self._db.one("SELECT 1 AS yes FROM conversations WHERE id = ?", (conversation["id"],)):
                 self._changed(conversation["id"])
+        try:
+            await self._s.memory.learn(user_text=user["content"], message_id=user["id"], project_id=conversation["project_id"])
+        except JarvisError as error:
+            log.info("Sin aprendizaje en este turno: %s", error.message)
+
+    async def _name(self, text: str) -> str:
+        """Título de la conversación. Si no comparte ni una palabra con el mensaje, no habla de él: vale más el propio mensaje."""
+
+        def roots(words: str) -> set[str]:
+            return {w[:5] for w in re.findall(r"\w{4,}", strip_accents(words).lower())}
+
+        try:
+            ask = [Message("system", NAME), Message("user", f"Mensaje del usuario:\n«{clip(text, 2000)}»")]
+            made = await self._s.models.structured("memory", ask, Title, priority=BACKGROUND, repairs=1)
+            title = one_line(made.title.strip(' .«»"'), 60)
+        except JarvisError as error:
+            log.info("Sin título para la conversación: %s", error.message)
+            title = ""
+        return title if roots(title) & roots(text) else one_line(text, 60)
 
     async def _summarize(self, conversation_id: str, older: Rows) -> None:
         """Condensa lo que ya no cabe para no perder el hilo en conversaciones largas."""

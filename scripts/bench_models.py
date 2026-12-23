@@ -250,6 +250,19 @@ def learns(text: str, expected: str | None) -> Callable[[Bench], Any]:
     return run
 
 
+def names(text: str, expected: str) -> Callable[[Bench], Any]:
+    async def run(b: Bench) -> tuple[bool, str]:
+        made = await b.shaped("memory", [Message("system", NAME), Message("user", f"Mensaje del usuario:\n«{text}»")], Title)
+        return bool(re.search(expected, made.title, re.I)), made.title
+
+    return run
+
+
+def _friday(a: dict[str, Any]) -> bool:
+    said = understand("el viernes a las cinco de la tarde", local_now())
+    return bool(said) and (a.get("date"), a.get("time"), a.get("repeat", "no")) == (said.date, said.time, "no")
+
+
 LEASE = "[1] contrato-alquiler, página 2\nLa renta mensual del local es de 600 euros. El contrato vence el 30 de junio de 2027. El depósito equivale a dos mensualidades."
 SPANISH = re.compile(r"\b(?:el|la|los|las|de|que|en|es|un|una|por|con|no|se|del)\b", re.I)
 
@@ -298,6 +311,13 @@ CASES = [
             lambda a: "viernes" in json.dumps(a, ensure_ascii=False).lower(),
         ),
     ),
+    Case(
+        "Herramientas",
+        "jarvis",
+        "Crea un recordatorio",
+        picks("jarvis", "Recuérdame el viernes a las cinco de la tarde recoger a los niños.", {"reminder_create"}, _friday),
+    ),
+    Case("Herramientas", "jarvis", "Pregunta la hora si falta", picks("jarvis", "Recuérdame comprar pan.", set())),
     Case("Herramientas", "jarvis", "No usa ninguna si no hace falta", picks("jarvis", "Explícame en una frase qué es el IVA.", set())),
     Case(
         "Herramientas",
@@ -426,6 +446,7 @@ CASES = [
     Case("Memoria", "memory", "Aprende un hecho", learns("Trabajo con mi socia Marta, que lleva la contabilidad del taller.", r"marta")),
     Case("Memoria", "memory", "No guarda una petición", learns("¿Me haces un resumen del contrato que te pasé ayer?", None)),
     Case("Memoria", "memory", "No guarda lo pasajero", learns("Hoy tengo un poco de prisa, dime rápido qué tiempo hará.", None)),
+    Case("Memoria", "memory", "Pone nombre a la conversación", names("¿Qué dice el contrato sobre la fianza?", r"contrato|fianza")),
     Case("Memoria", "memory", "No confunde dos personas", relates("Su madre se llama Carmen", "Su padre se llama Julián", "independiente")),
     Case(
         "Memoria",

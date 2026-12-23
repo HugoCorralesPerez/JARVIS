@@ -54,14 +54,21 @@ def today() -> str:
     return local_now().date().isoformat()
 
 
-_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+WEEKDAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 
 def human_date(day: str) -> str:
     """«2026-12-22» → «22 de diciembre». El año solo aparece si la fecha queda lejos."""
     value = date.fromisoformat(day[:10])
-    text = f"{value.day} de {_MONTHS[value.month - 1]}"
+    text = f"{value.day} de {MONTHS[value.month - 1]}"
     return text if abs((value - local_now().date()).days) < 180 else f"{text} de {value.year}"
+
+
+def human_moment(moment: datetime) -> str:
+    """«jueves 24 de diciembre a las 9:00», en la hora del reloj del usuario."""
+    local = moment.astimezone(local_tz())
+    return f"{WEEKDAYS[local.weekday()]} {human_date(local.date().isoformat())} a las {local.hour}:{local.minute:02}"
 
 
 def ago(**kwargs: float) -> str:

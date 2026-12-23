@@ -1,4 +1,4 @@
-import { CirclePlay, History, Plus, Sparkles, Workflow } from 'lucide-react'
+import { CirclePlay, History, Plus, Sparkles, Trash2, Workflow } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api } from '../lib/api'
@@ -6,7 +6,7 @@ import { refresh, useAgents, useApi } from '../lib/data'
 import { ago, between, plural } from '../lib/format'
 import { attempt } from '../lib/store'
 import type { Automation as Flow, AutomationDetail, AutomationRun, Project, Sensitive, Tool } from '../lib/types'
-import { Area, Button, cx, Empty, IconButton, Layer, Load, PageHead, Panel, Segmented, Status, Switch, useNow } from '../ui'
+import { Area, Button, confirm, cx, Empty, IconButton, Layer, Load, PageHead, Panel, Segmented, Status, Switch, useNow } from '../ui'
 import { AUTOMATION_STATUS, EnableDialog, toggle } from './automation-parts'
 import { BLOCKS, type Catalog, type FlowInfo, isTrigger, readable, summary } from './flow-blocks'
 
@@ -74,6 +74,12 @@ function Steps({ flow, info }: { flow: { graph: Flow['graph'] }; info: FlowInfo 
   )
 }
 
+/** Un recordatorio que ya avisó: queda el historial, pero no estorba entre los flujos vivos. */
+const fulfilled = (f: Flow, now: number) => {
+  const triggers = f.graph.nodes.filter((n) => isTrigger(n.type))
+  return !f.enabled && !!f.last_run_at && triggers.every((n) => n.type === 'trigger.once' && new Date(n.config.at).getTime() <= now)
+}
+
 function Flows({ flows }: { flows: ReturnType<typeof useApi<Flow[]>> }) {
   const info = useFlowInfo()
   const [asking, setAsking] = useState<{ flow: Flow; sensitive: Sensitive[] } | null>(null)
@@ -91,51 +97,68 @@ function Flows({ flows }: { flows: ReturnType<typeof useApi<Flow[]>> }) {
     const made = await attempt(api.post<Flow>(`/automations/library/${template}`))
     if (made) navigate(`/automation/${made.id}`)
   }
+  const clean = async (done: Flow[]) => {
+    const title = `¿Eliminar ${plural(done.length, 'recordatorio cumplido', 'recordatorios cumplidos')}?`
+    if (!(await confirm({ title, body: 'Son avisos que ya se dieron. También se borra su historial de ejecuciones.', action: 'Eliminar', danger: true }))) return
+    await attempt(Promise.all(done.map((f) => api.delete(`/automations/${f.id}`))))
+    refresh('/automations')
+  }
+  const line = (f: Flow) => {
+    const trigger = f.graph.nodes.find((n) => isTrigger(n.type))
+    return (
+      <div key={f.id} className="line flow-line">
+        <Switch checked={f.enabled} label={`${f.name} activada`} onChange={(on) => turn(f, on)} />
+        <Link to={`/automation/${f.id}`} className="grow">
+          <b className="clip" style={{ display: 'block', fontWeight: 580 }}>
+            {f.name}
+          </b>
+          <span className="small soft clip" style={{ display: 'block' }}>
+            {trigger ? summary(trigger.type, trigger.config, info) || 'Falta elegir cuándo' : 'Sin disparador'}
+            {f.enabled && f.next_run_at ? `, ${trigger?.type === 'trigger.once' ? '' : 'próxima '}${ago(f.next_run_at, now)}` : ''}
+          </span>
+        </Link>
+        <Steps flow={f} info={info} />
+        <span className="flow-last small">
+          {f.last_run_at ? (
+            <>
+              <Status tone={AUTOMATION_STATUS[f.last_status ?? '']?.tone ?? 'idle'}>{AUTOMATION_STATUS[f.last_status ?? '']?.name ?? 'Ejecutada'}</Status>
+              <span className="dim">{ago(f.last_run_at, now)}</span>
+            </>
+          ) : (
+            <span className="dim">Sin ejecutar</span>
+          )}
+        </span>
+        <IconButton icon={CirclePlay} label={`Ejecutar ${f.name} ahora`} onClick={() => run(f)} />
+      </div>
+    )
+  }
+  const done = flows.data?.filter((f) => fulfilled(f, now)) ?? []
   return (
     <div className="stack" style={{ gap: 34 }}>
       <Load of={flows}>
         {(items) =>
-          items.length ? (
+          items.length > done.length ? (
             <Panel className="tight">
-              <div className="list">
-                {items.map((f) => {
-                  const trigger = f.graph.nodes.find((n) => isTrigger(n.type))
-                  return (
-                    <div key={f.id} className="line flow-line">
-                      <Switch checked={f.enabled} label={`${f.name} activada`} onChange={(on) => turn(f, on)} />
-                      <Link to={`/automation/${f.id}`} className="grow">
-                        <b className="clip" style={{ display: 'block', fontWeight: 580 }}>
-                          {f.name}
-                        </b>
-                        <span className="small soft clip" style={{ display: 'block' }}>
-                          {trigger ? summary(trigger.type, trigger.config, info) : 'Sin disparador'}
-                          {f.enabled && f.next_run_at ? `, próxima ${ago(f.next_run_at, now)}` : ''}
-                        </span>
-                      </Link>
-                      <Steps flow={f} info={info} />
-                      <span className="flow-last small">
-                        {f.last_run_at ? (
-                          <>
-                            <Status tone={AUTOMATION_STATUS[f.last_status ?? '']?.tone ?? 'idle'}>{AUTOMATION_STATUS[f.last_status ?? '']?.name ?? 'Ejecutada'}</Status>
-                            <span className="dim">{ago(f.last_run_at, now)}</span>
-                          </>
-                        ) : (
-                          <span className="dim">Sin ejecutar</span>
-                        )}
-                      </span>
-                      <IconButton icon={CirclePlay} label={`Ejecutar ${f.name} ahora`} onClick={() => run(f)} />
-                    </div>
-                  )
-                })}
-              </div>
+              <div className="list">{items.filter((f) => !done.includes(f)).map(line)}</div>
             </Panel>
-          ) : (
+          ) : done.length ? null : (
             <Empty title="Deja que trabaje mientras no miras" big>
               <p>Empieza por una de estas plantillas, describe lo que quieres con tus palabras o monta el flujo bloque a bloque.</p>
             </Empty>
           )
         }
       </Load>
+      {!!done.length && (
+        <details className="more">
+          <summary>{plural(done.length, 'recordatorio cumplido', 'recordatorios cumplidos')}</summary>
+          <Panel className="tight">
+            <div className="list">{done.map(line)}</div>
+          </Panel>
+          <Button size="s" variant="ghost" icon={Trash2} onClick={() => clean(done)}>
+            Eliminar los cumplidos
+          </Button>
+        </details>
+      )}
       {info.catalog && (
         <section>
           <h2 className="section-title">Plantillas</h2>
@@ -177,7 +200,7 @@ function Runs() {
                     </b>
                     {r.error && <span className="small late clip-2">{r.error}</span>}
                   </div>
-                  <span className="small dim">{BLOCKS[r.trigger_type]?.name ?? 'A mano'}</span>
+                  <span className="small dim">{r.trigger_type === 'manual' ? 'A mano' : BLOCKS[`trigger.${r.trigger_type}`]?.name}</span>
                   <span className="small dim">{between(r.started_at, r.finished_at)}</span>
                   <span className="small dim">{ago(r.started_at, now)}</span>
                 </Link>

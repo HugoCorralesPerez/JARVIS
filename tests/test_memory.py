@@ -123,7 +123,7 @@ async def test_la_memoria_de_un_proyecto_no_se_mezcla_con_otro(jarvis):
 
 
 async def test_aprende_solo_de_lo_que_dice_el_usuario_y_recuerda_el_origen(jarvis, model):
-    model.wants(MEMORY_FIELD, {"title": "Preferencias de café", "memories": [
+    model.wants(MEMORY_FIELD, {"memories": [
         {"content": "El usuario toma el café sin azúcar", "type": "preference", "subject": "café", "importance": 7}]})
     chat = jarvis.chat.create()
     sent = jarvis.chat.send(chat["id"], "Recuerda que tomo el café sin azúcar")
@@ -165,8 +165,8 @@ async def test_lo_que_el_modelo_anade_de_su_cosecha_queda_pendiente(jarvis, mode
     said = "Recuerda que los viernes por la tarde no trabajo"
 
     async def learn(content: str) -> str:
-        model.wants(MEMORY_FIELD, {"title": "Horario", "memories": [{"content": content, "type": "semantic", "subject": content[-20:], "importance": 8}]})
-        await jarvis.memory.learn(user_text=said, message_id="msg_1", project_id=None, wants_title=False)
+        model.wants(MEMORY_FIELD, {"memories": [{"content": content, "type": "semantic", "subject": content[-20:], "importance": 8}]})
+        await jarvis.memory.learn(user_text=said, message_id="msg_1", project_id=None)
         return next(m["status"] for m in jarvis.memory.list() if m["content"] == content)
 
     assert await learn("El usuario trabaja de lunes a jueves, pero no trabaja los viernes por la tarde") == "proposed"

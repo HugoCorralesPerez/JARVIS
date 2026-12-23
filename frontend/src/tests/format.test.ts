@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { addDays, ago, between, bytes, date, daysBetween, decimal, due, duration, isoDay, plural, schedule, short, toDate } from '../lib/format'
+import { addDays, ago, between, bytes, date, daysBetween, decimal, due, duration, isoDay, moment, plural, schedule, short, toDate } from '../lib/format'
+import { undone } from '../lib/labels'
 
 const clean = (text: string) => text.replace(/[\u00a0\u202f]/g, ' ')
 
@@ -58,4 +59,38 @@ it('lee los horarios habituales y deja los raros como están', () => {
     'El día 1 de cada mes a las 7:00',
   ])
   expect(schedule('0 9 1-7 * 1')).toBe('0 9 1-7 * 1')
+})
+
+describe('citas', () => {
+  it('dice el día y la hora de una cita, con el año solo si queda lejos', () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 23, 10, 30) })
+    expect(moment('2026-12-24T09:05')).toBe('jueves, 24 de diciembre, a las 9:05')
+    expect(moment('2028-01-06T18:30')).toBe('jueves, 6 de enero de 2028, a las 18:30')
+    expect(moment('')).toBe('')
+    vi.useRealTimers()
+  })
+  it('cuenta con palabras los horarios que crea un recordatorio', () => {
+    expect(schedule('0 9 3 5 *')).toBe('Cada 3 de mayo a las 9:00')
+    expect(schedule('30 2,10,18 * * *')).toBe('Cada día a las 2:30, 10:30 y 18:30')
+    expect(schedule('0 * * * *')).toBe('Cada hora en punto')
+    expect(schedule('0 9 1 * *')).toBe('El día 1 de cada mes a las 9:00')
+  })
+})
+
+describe('lo que no llegó a hacerse', () => {
+  const tools = [
+    { name: 'reminder_create', level: 1 },
+    { name: 'reminder_cancel', level: 2 },
+    { name: 'memory_search', level: 0 },
+    { name: 'code_run', level: 3 },
+  ]
+  const calls = (...list: [string, string][]) => undone(list.map(([tool, status]) => ({ tool, status })), tools).map((t) => t.name)
+  it('señala lo que falló o no se autorizó, si al final no salió bien', () => {
+    expect(calls(['reminder_create', 'error'], ['reminder_create', 'ok'])).toEqual([])
+    expect(calls(['reminder_create', 'ok'], ['reminder_cancel', 'denied'])).toEqual(['reminder_cancel'])
+    expect(calls(['reminder_create', 'error'], ['reminder_create', 'error'])).toEqual(['reminder_create'])
+  })
+  it('no molesta con las consultas ni con el código, que ya explican su resultado', () => {
+    expect(calls(['memory_search', 'error'], ['code_run', 'denied'])).toEqual([])
+  })
 })

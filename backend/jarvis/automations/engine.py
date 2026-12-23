@@ -18,7 +18,23 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.errors import Conflict, Invalid, JarvisError, NotFound, explain
 from ..core.events import CHAIN, Event
-from ..core.util import ago, clip, dumps, iso, loads, local_now, new_id, now_iso, one_line, parse_iso, today, utcnow
+from ..core.util import (
+    WEEKDAYS,
+    ago,
+    clip,
+    dumps,
+    human_moment,
+    iso,
+    loads,
+    local_now,
+    new_id,
+    now_iso,
+    one_line,
+    parse_iso,
+    today,
+    utcnow,
+)
+from ..core.when import trigger, understand
 from ..llm import base as llm
 from ..projects.service import TaskIn
 from ..tools.approvals import fingerprint
@@ -63,7 +79,8 @@ class DraftStep(BaseModel):
 class Draft(BaseModel):
     name: str = Field(min_length=3, max_length=80)
     description: str = Field(max_length=300)
-    trigger: Literal["manual", "schedule", "document", "event"]
+    trigger: Literal["manual", "once", "schedule", "document", "event"]
+    at: str = Field("", description="Solo si trigger es once: día y hora «AAAA-MM-DDTHH:MM»")
     cron: str = Field("", description="Solo si trigger es schedule: «minuto hora día mes día-semana», por ejemplo «0 9 * * 1»")
     event: str = Field("", description="Solo si trigger es event")
     steps: list[DraftStep] = Field(min_length=1, max_length=6)
@@ -71,7 +88,8 @@ class Draft(BaseModel):
 
 DRAFT_PROMPT = """Conviertes una frase en una automatización de JARVIS: un disparador y una secuencia de pasos.
 
-Disparadores: manual; schedule (con cron); document (al añadir un documento); event, uno de: {events}.
+Ahora es {now}.
+Disparadores: manual; once (una sola vez, en una fecha y hora); schedule (se repite, con cron); document (al añadir un documento); event, uno de: {events}.
 Agentes: {agents}.
 
 Para usar datos en el texto de un paso, escribe la variable entre dobles llaves:
@@ -133,6 +151,7 @@ class AutomationEngine:
                 llm.Message(
                     "system",
                     DRAFT_PROMPT.format(
+                        now=f"{WEEKDAYS[local_now().weekday()]} {local_now():%Y-%m-%d, %H:%M}",
                         events=", ".join(f"{k} ({v.lower()})" for k, v in g.EVENTS.items()),
                         agents="; ".join(f"{a['id']}: {a['role']}" for a in agents),
                     ),
@@ -142,8 +161,19 @@ class AutomationEngine:
             Draft,
         )
         config: dict[str, Any] = {}
-        if draft.trigger == "schedule":
+        said = understand(instruction, local_now())
+        if (
+            draft.trigger in ("schedule", "once")
+            and said
+            and said.complete
+            and (said.date or said.in_minutes or said.every_hours or said.repeat != "no")
+        ):
+            kind, config = trigger(said, local_now())  # si la frase dice cuándo, la cuenta la hace el programa
+            draft.trigger = "once" if kind == "trigger.once" else "schedule"
+        elif draft.trigger == "schedule":
             config = {"cron": draft.cron or "0 9 * * *"}
+        elif draft.trigger == "once":
+            config = {"at": draft.at}
         elif draft.trigger == "event":
             config = {"event": draft.event if draft.event in g.EVENTS else "run.completed", "filters": []}
         nodes: list[dict[str, Any]] = [{"id": "n1", "type": f"trigger.{draft.trigger}", "config": config, "position": {"x": 80, "y": 200}}]
@@ -180,6 +210,8 @@ class AutomationEngine:
         data = AutomationIn.model_validate({**{k: current[k] for k in AutomationIn.model_fields}, **changes})
         if current["enabled"] and (wrong := self.check(data.graph)):
             raise Invalid("Está activada y así no podría funcionar: corrígela o desactívala antes de guardar", details=wrong)
+        if current["enabled"]:
+            self._check_dates(automation_id, data.graph)
         self._db.update(
             "automations",
             automation_id,
@@ -190,13 +222,15 @@ class AutomationEngine:
                 "project_id": data.project_id,
                 "max_runs_per_hour": data.max_runs_per_hour,
                 "updated_at": now_iso(),
+                # La próxima cita se calculó con el horario anterior.
+                **({"next_run_at": None} if data.graph.model_dump() != g.Graph.model_validate(current["graph"]).model_dump() else {}),
             },
         )
         self.reload()
         self._bus.emit("automation.updated", f"Automatización modificada: {data.name}", actor="user", data={"automation_id": automation_id})
         return self.get(automation_id)
 
-    def delete(self, automation_id: str) -> None:
+    def delete(self, automation_id: str, actor: str = "user") -> None:
         automation = self.get(automation_id)
         for run_id in self._db.all(
             "SELECT id FROM automation_runs WHERE automation_id = ? AND status IN ('running', 'waiting_approval')", (automation_id,)
@@ -204,7 +238,7 @@ class AutomationEngine:
             self.cancel(run_id["id"])
         self._db.execute("DELETE FROM automations WHERE id = ?", (automation_id,))
         self.reload()
-        self._bus.emit("automation.deleted", f"Automatización eliminada: {automation['name']}", actor="user")
+        self._bus.emit("automation.deleted", f"Automatización eliminada: {automation['name']}", actor=actor)
 
     # ── Activar ──────────────────────────────────────────────────────
     def check(self, graph: g.Graph) -> list[dict[str, str]]:
@@ -247,11 +281,30 @@ class AutomationEngine:
             )
         return found
 
-    def enable(self, automation_id: str, authorize: list[str] | None = None) -> dict[str, Any]:
+    def _pending(self, automation_id: str, node: g.Node) -> datetime | None:
+        """La cita de una sola vez, si no se ha cumplido. Manda el historial: así un cierre a destiempo no la repite."""
+        at = g.Once.model_validate(node.config).at
+        done = self._db.value(
+            "SELECT 1 FROM automation_runs WHERE automation_id = ? AND trigger_type = 'once' AND json_extract(payload, '$.data.scheduled') = ?",
+            (automation_id, at),
+        )
+        return None if done else g.clock(at)
+
+    def _check_dates(self, automation_id: str, graph: g.Graph) -> None:
+        """Una fecha pasada saltaría en el acto, y una ya cumplida no saltaría nunca."""
+        once = [(n, self._pending(automation_id, n)) for n in graph.triggers() if n.type == "trigger.once"]
+        useful = any(n.type not in ("trigger.once", "trigger.manual") for n in graph.triggers())
+        late = [n for n, moment in once if (moment < local_now() if moment else not useful)]
+        if late:
+            message = "Esa fecha ya ha pasado: elige otra"
+            raise Invalid(message, details=[{"node": n.id, "message": message} for n in late])
+
+    def enable(self, automation_id: str, authorize: list[str] | None = None, actor: str = "user") -> dict[str, Any]:
         automation = self.get(automation_id)
         graph = g.Graph.model_validate(automation["graph"])
         if wrong := self.check(graph):
             raise Invalid("Antes de activarla hay que corregir el flujo", details=wrong)
+        self._check_dates(automation_id, graph)
         allowed = {s["node"]: s for s in self.sensitive(graph)}
         authorizations = {}
         for node_id in authorize or []:
@@ -273,7 +326,7 @@ class AutomationEngine:
         )
         self.reload()
         self._bus.emit(
-            "automation.enabled", f"Automatización activada: {automation['name']}", actor="user", data={"automation_id": automation_id}
+            "automation.enabled", f"Automatización activada: {automation['name']}", actor=actor, data={"automation_id": automation_id}
         )
         return self.get(automation_id)
 
@@ -324,7 +377,6 @@ class AutomationEngine:
                 {
                     **automation,
                     "summary": [{"type": n.type, "name": n.name} for n in self._safe_order(graph)],
-                    "schedule": [g.describe_cron(n.config.get("cron", "")) for n in graph.triggers() if n.type == "trigger.schedule"],
                 }
             )
         return found
@@ -368,12 +420,14 @@ class AutomationEngine:
         """Vuelve a leer qué está activo. Las citas ya calculadas se conservan."""
         self._triggers, planned = [], {}
         for row in self._db.all("SELECT id, graph, next_run_at FROM automations WHERE enabled = 1"):
+            # Se guarda la cita más próxima de todo el flujo: cada horario sigue desde ahí, sin perder ni repetir ninguna.
+            stored = parse_iso(row["next_run_at"]).astimezone(local_now().tzinfo) if row["next_run_at"] else None
             for node in g.Graph.model_validate(loads(row["graph"], {})).triggers():
                 self._triggers.append((row["id"], node))
                 if node.type == "trigger.schedule":
-                    key = (row["id"], node.id)
-                    stored = parse_iso(row["next_run_at"]).astimezone(local_now().tzinfo) if row["next_run_at"] else None
-                    planned[key] = stored or g.next_time(node.config["cron"])
+                    planned[(row["id"], node.id)] = g.next_time(node.config["cron"], stored - timedelta(minutes=1) if stored else None)
+                elif node.type == "trigger.once" and (moment := self._pending(row["id"], node)):
+                    planned[(row["id"], node.id)] = moment
         self._next = planned
         self._save_next()
 
@@ -381,8 +435,10 @@ class AutomationEngine:
         upcoming: dict[str, datetime] = {}
         for (automation_id, _), moment in self._next.items():
             upcoming[automation_id] = min(moment, upcoming.get(automation_id, moment))
-        for automation_id, moment in upcoming.items():
-            self._db.update("automations", automation_id, {"next_run_at": iso(moment)})
+        for automation_id in {a for a, _ in self._triggers}:
+            self._db.update(
+                "automations", automation_id, {"next_run_at": iso(upcoming[automation_id]) if automation_id in upcoming else None}
+            )
 
     def tick(self) -> int:
         """Lanza lo que toque por horario. Lo llama el planificador cada pocos segundos."""
@@ -391,9 +447,16 @@ class AutomationEngine:
             if moment > now:
                 continue
             node = next(n for a, n in self._triggers if a == automation_id and n.id == node_id)
+            payload = {"scheduled": f"{moment:%Y-%m-%dT%H:%M}", "when": human_moment(moment)}
+            if node.type == "trigger.once":  # no tiene otra oportunidad: por tarde que sea, se cumple
+                if self._start(automation_id, node, payload):
+                    self._next.pop((automation_id, node_id), None)
+                    self._save_next()
+                    started += 1
+                continue
             self._next[(automation_id, node_id)] = g.next_time(node.config["cron"], now)
             self._save_next()
-            if now - moment > LATE_GRACE:
+            if now - moment > LATE_GRACE and not g.Graph.model_validate(self.get(automation_id)["graph"]).only_notifies():
                 self._bus.emit(
                     "automation.missed",
                     f"Cita perdida (el Mac estaba apagado o dormido): {self.get(automation_id)['name']}",
@@ -401,7 +464,7 @@ class AutomationEngine:
                     data={"automation_id": automation_id, "scheduled": iso(moment)},
                 )
                 continue
-            if self._start(automation_id, node, {"scheduled": moment.isoformat(timespec="minutes")}):
+            if self._start(automation_id, node, payload):
                 started += 1
         return started
 
@@ -460,6 +523,8 @@ class AutomationEngine:
         return self.run(run_id)
 
     def _sample(self, node: g.Node) -> dict[str, Any]:
+        if node.type in ("trigger.once", "trigger.schedule"):
+            return {"when": human_moment(local_now())}
         wanted = (
             "document.indexed" if node.type == "trigger.document" else node.config.get("event") if node.type == "trigger.event" else None
         )
@@ -545,9 +610,22 @@ class AutomationEngine:
         finally:
             self._jobs.pop(run_id, None)
 
+    def _retire(self, automation_id: str) -> None:
+        """Cumplida su única cita, se apaga sola. Si tiene otros disparadores, sigue atenta a ellos."""
+        automation = self.get(automation_id)
+        triggers = g.Graph.model_validate(automation["graph"]).triggers()
+        waiting = any(self._pending(automation_id, n) if n.type == "trigger.once" else n.type != "trigger.manual" for n in triggers)
+        if automation["enabled"] and not waiting:
+            self._db.update(
+                "automations", automation_id, {"enabled": 0, "authorizations": "{}", "next_run_at": None, "updated_at": now_iso()}
+            )
+            self.reload()
+
     def _finish(self, run: dict[str, Any], status: str, error: str = "") -> None:
         self._db.update("automation_runs", run["id"], {"status": status, "error": error or None, "finished_at": now_iso()})
         self._db.update("automations", run["automation_id"], {"last_status": status})
+        if run["trigger_type"] == "once":
+            self._retire(run["automation_id"])
         words = {"completed": "Automatización completada", "failed": "Automatización fallida", "cancelled": "Automatización cancelada"}
         self._bus.emit(
             f"automation.{status}",
@@ -698,7 +776,11 @@ class AutomationEngine:
             case "action.notify":
                 return {
                     "notification_id": self._s.notifier.send(
-                        config.title, config.body, level=config.level, link=f"/automation/{run['automation_id']}?run={run['id']}"
+                        config.title,
+                        config.body,
+                        level=config.level,
+                        link=f"/automation/{run['automation_id']}?run={run['id']}",
+                        desktop=config.desktop,
                     ),
                     "text": config.body,
                 }

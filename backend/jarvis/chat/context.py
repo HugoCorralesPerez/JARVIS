@@ -8,9 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from ..core.util import clip, estimate_tokens, loads, local_now, one_line
+from ..automations.graph import Node, clock, describe
+from ..core.errors import JarvisError
+from ..core.util import WEEKDAYS, clip, estimate_tokens, human_moment, loads, local_now, one_line
+from ..core.when import asks_for_reminder, reminder_text, trigger, understand
 from ..knowledge.service import cite
 from ..llm.base import Message
 from ..memory.service import asks_to_remember
@@ -70,8 +74,38 @@ def _attachments(services: Services, documents: list[dict[str, Any]], sources: S
     return "\n\n".join(parts)
 
 
-def nudges(text: str, tools: Sequence[str]) -> list[str]:
-    """Lo que un modelo pequeño pasa por alto si no se le dice justo en ese momento."""
+def _week() -> str:
+    """Los próximos días con su fecha: un modelo pequeño se equivoca al contarlos."""
+    now = local_now()
+    days = [now + timedelta(days=n) for n in range(8)]
+    names = ["hoy", "mañana", "pasado mañana", *("" for _ in range(5))]
+    return ", ".join(f"{name + ' ' if name else ''}{WEEKDAYS[d.weekday()]} {d:%Y-%m-%d}" for name, d in zip(names, days, strict=True))
+
+
+def _reminder(request: str) -> str:
+    """Cuándo lo quiere ya va calculado: el modelo solo tiene que copiarlo."""
+    said, start = understand(request, local_now()), "El usuario te pide un recordatorio"
+    if said is None:
+        return (
+            f"{start}: créalo con reminder_create (uno por cada momento que haya dicho) y confírmale el día y la hora. Fechas: {_week()}."
+        )
+    if said.problem:
+        return f"{start}, pero así no se puede. {said.problem}. Díselo y propón lo más parecido, sin crear nada."
+    if not said.complete:
+        day = f" para el {human_moment(clock(said.date + 'T00:00')).rsplit(' a las', 1)[0]}" if said.date else ""
+        return f"{start}{day}, pero no ha dicho la hora: pregúntasela, sin crear nada todavía."
+    try:
+        kind, config = trigger(said, local_now())
+    except JarvisError as error:
+        return f"{start}, pero no se puede crear. {error.message}. Díselo."
+    when = describe(Node(id="n1", type=kind, config=config))
+    return f"{start} para {when}. Créalo ahora con reminder_create: {said.arguments()}. Después confírmale el día y la hora."
+
+
+def nudges(text: str, tools: Sequence[str], asked: str = "") -> list[str]:
+    """Lo que un modelo pequeño pasa por alto si no se le dice justo en ese momento. `asked`: el recordatorio, si lo pides entre dos mensajes."""
+    if "reminder_create" in tools and (request := asked or (text if asks_for_reminder(text) else "")):
+        return [_reminder(request)]
     if "memory_save" in tools and asks_to_remember(text):
         return ["El usuario te pide que recuerdes algo: guárdalo ahora con memory_save y después confírmaselo en una frase."]
     return []
@@ -107,7 +141,8 @@ async def build(
     text = user["content"]
     memories = [] if conversation["private"] else await services.memory.context(text, conversation["project_id"])
     now = local_now()
-    context = [f"Hora: {now:%H:%M}.", *nudges(text, tools)]
+    asked = reminder_text([*((m["role"], m["content"]) for m in history[-2:]), ("user", text)])
+    context = [f"Hora: {now:%H:%M}.", *nudges(text, tools, asked)]
     if extra:
         context.append(extra)
     if memories:

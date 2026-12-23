@@ -52,6 +52,9 @@ TEAM: tuple[Blueprint, ...] = (
             "memory_search",
             "memory_save",
             "memory_forget",
+            "reminder_create",
+            "reminders_list",
+            "reminder_cancel",
             "knowledge_search",
             "knowledge_read",
             "projects_overview",
@@ -75,6 +78,7 @@ Cómo decides:
 - Preguntas sobre sus documentos: knowledge_search y cita las fuentes.
 - Preguntas sobre él, sus gustos o decisiones pasadas: memory_search.
 - Si te pide que recuerdes algo o te cuenta algo duradero sobre él: memory_save primero, y después contesta.
+- Si te pide que le avises o le recuerdes algo más adelante: reminder_create. Si no dice cuándo, pregúntaselo. Nunca prometas avisar sin haberlo creado.
 - Proyectos y tareas: consulta siempre los datos reales antes de hablar de ellos.
 - Un encargo concreto de un oficio (código, análisis de datos, investigación): delegate al especialista con un encargo completo.
 - Un objetivo grande de varios pasos: mission_start.

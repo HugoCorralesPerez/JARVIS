@@ -1,5 +1,6 @@
 /** Las piezas del constructor: qué es cada una, cómo se resume en el lienzo y cómo se configura. */
 import {
+  AlarmClock,
   Bell,
   Bot,
   CalendarClock,
@@ -22,7 +23,7 @@ import {
 import { createContext, useContext, useRef, useState } from 'react'
 import { useApi } from '../lib/data'
 import { type CronMode, readCron, writeCron } from '../lib/cron'
-import { duration, schedule } from '../lib/format'
+import { duration, isoDay, moment, schedule } from '../lib/format'
 import type { Agent, Doc, Graph, GraphNode, Project, Tool } from '../lib/types'
 import { Area, Button, Field, IconButton, Input, Item, Popover, Segmented, Select, Switch } from '../ui'
 
@@ -38,6 +39,7 @@ interface Block {
 }
 export const BLOCKS: Record<string, Block> = {
   'trigger.schedule': { icon: CalendarClock, group: 'Cuándo', name: 'Horario', about: 'A una hora o cada cierto tiempo', config: { cron: '0 9 * * *' } },
+  'trigger.once': { icon: AlarmClock, group: 'Cuándo', name: 'Fecha concreta', about: 'Una sola vez, el día y la hora que elijas', config: { at: '' } },
   'trigger.document': { icon: FileInput, group: 'Cuándo', name: 'Documento añadido', about: 'Al entrar un archivo en Knowledge', config: {} },
   'trigger.event': { icon: Zap, group: 'Cuándo', name: 'Suceso', about: 'Cuando algo ocurre en JARVIS', config: { event: 'run.completed', filters: [] } },
   'trigger.manual': { icon: MousePointerClick, group: 'Cuándo', name: 'Inicio manual', about: 'Solo cuando pulsas Ejecutar', config: {} },
@@ -50,7 +52,7 @@ export const BLOCKS: Record<string, Block> = {
   'action.tool': { icon: Wrench, group: 'Hacer', name: 'Herramienta', about: 'Una acción concreta y fija', config: { tool: '', args: {} } },
   'action.task': { icon: ListPlus, group: 'Hacer', name: 'Crear tarea', about: 'La añade a un proyecto', config: { project_id: '', title: '', priority: 'medium' } },
   'action.report': { icon: FileText, group: 'Hacer', name: 'Informe de proyecto', about: 'Documento con avance y resultados', config: { project_id: '' } },
-  'action.notify': { icon: Bell, group: 'Hacer', name: 'Aviso', about: 'Te manda una notificación', config: { title: '', body: '', level: 'info' } },
+  'action.notify': { icon: Bell, group: 'Hacer', name: 'Aviso', about: 'Te manda una notificación', config: { title: '', body: '', level: 'info', desktop: false } },
 }
 export const GROUPS: Group[] = ['Cuándo', 'Decidir', 'Hacer']
 export const isTrigger = (type: string) => type.startsWith('trigger.')
@@ -96,6 +98,8 @@ export function summary(type: string, c: Config, info: FlowInfo): string {
       return 'Al pulsar Ejecutar'
     case 'trigger.schedule':
       return schedule(c.cron ?? '')
+    case 'trigger.once':
+      return c.at ? `El ${moment(c.at)}` : ''
     case 'trigger.document':
       return c.inbox_only ? 'En la bandeja de entrada' : c.folder ? `En la carpeta ${c.folder}` : 'En cualquier carpeta'
     case 'trigger.event':
@@ -163,6 +167,7 @@ export function variables(graph: Graph, id: string): [string, string][] {
   for (const n of graph.nodes.filter((n) => before.has(n.id))) {
     const name = n.label || BLOCKS[n.type]?.name || n.type
     if (n.type === 'trigger.document') found.push(...DOCUMENT.map(([k, v]) => [`trigger.${k}`, v] as [string, string]))
+    else if (n.type === 'trigger.once' || n.type === 'trigger.schedule') found.push(['trigger.when', 'Día y hora previstos'])
     else if (n.type === 'trigger.event') found.push(...eventData(n.config.event ?? '').map(([k, v]) => [`trigger.${k}`, v] as [string, string]))
     else if (n.type === 'logic.approval') found.push([`nodes.${n.id}.note`, `Tu comentario en «${name}»`])
     else if (isAction(n.type)) found.push([`nodes.${n.id}.text`, `Resultado de «${name}»`])
@@ -173,7 +178,7 @@ export function variables(graph: Graph, id: string): [string, string][] {
 /** «{{trigger.document.title}}» → «[título del documento]»: en el lienzo se leen palabras, no claves. */
 export const readable = (text: string) =>
   text.replace(SLOT, (_, key: string) => {
-    const known = [...DOCUMENT, ...RUN, ...TASK, ...PROJECT, ['message', 'Descripción del suceso'], ['project_id', 'Proyecto del suceso']].find(([k]) => key === `trigger.${k}`)
+    const known = [...DOCUMENT, ...RUN, ...TASK, ...PROJECT, ['message', 'Descripción del suceso'], ['project_id', 'Proyecto del suceso'], ['when', 'Día y hora previstos']].find(([k]) => key === `trigger.${k}`)
     return `[${known ? known[1]!.toLowerCase() : key === 'now.date' ? 'fecha de hoy' : key === 'now.time' ? 'hora' : key.startsWith('nodes.') ? 'resultado anterior' : key}]`
   })
 
@@ -285,6 +290,20 @@ function ScheduleForm({ node, set }: FormProps) {
         </Field>
       )}
       <p className="small soft">{schedule(writeCron(parts))}. Si el Mac estaba dormido, se ejecuta al despertar cuando el retraso es de menos de dos horas.</p>
+    </>
+  )
+}
+
+function OnceForm({ node, set }: FormProps) {
+  const at: string = node.config.at ?? ''
+  const now = new Date()
+  const past = !!at && new Date(at) < now
+  return (
+    <>
+      <Field label="Día y hora" error={past ? 'Esa fecha ya ha pasado.' : undefined}>
+        <Input type="datetime-local" required min={`${isoDay(now)}T00:00`} max="2099-12-31T23:59" value={at} onChange={(e) => set({ at: e.target.value })} />
+      </Field>
+      <p className="small soft">Ocurre una vez y el flujo se apaga solo. Si a esa hora JARVIS estaba cerrado o el Mac dormido, se hace en cuanto vuelva.</p>
     </>
   )
 }
@@ -506,6 +525,8 @@ export function BlockForm(props: FormProps) {
         return <p className="soft">Este flujo empieza cuando pulsas Ejecutar. No necesita nada más.</p>
       case 'trigger.schedule':
         return <ScheduleForm {...props} />
+      case 'trigger.once':
+        return <OnceForm {...props} />
       case 'trigger.event':
         return <EventForm {...props} />
       case 'trigger.document':
@@ -559,6 +580,9 @@ export function BlockForm(props: FormProps) {
             <Field label="Importancia">
               <Select value={c.level ?? 'info'} onChange={(level) => set({ level })} options={[{ value: 'info', label: 'Informativa' }, { value: 'success', label: 'Buena noticia' }, { value: 'warning', label: 'Pide atención' }, { value: 'error', label: 'Problema' }]} />
             </Field>
+            <label className="row">
+              <Switch checked={c.desktop ?? false} onChange={(desktop) => set({ desktop })} label="Mostrar también en macOS" /> Mostrar también como notificación de macOS
+            </label>
           </>
         )
       case 'action.task':

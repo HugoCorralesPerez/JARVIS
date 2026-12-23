@@ -98,3 +98,78 @@ test('un flujo apagado no hace nada y uno con visto bueno espera al tuyo', async
   await permit.getByRole('button', { name: 'Permitir', exact: true }).click()
   await expect.poll(async () => (await data(page, '/notifications')).some((n: any) => n.title === 'Equipo avisado')).toBe(true)
 })
+
+test('un recordatorio pedido en el chat queda programado, y quitarlo pide permiso', async ({ page }) => {
+  const ask = async (text: string) => {
+    await page.goto('/chat')
+    await page.getByRole('textbox', { name: 'Mensaje' }).fill(text)
+    await page.keyboard.press('Enter')
+  }
+  await ask('Recuérdame llamar al gestor mañana a las 9')
+  await expect(page.getByRole('main')).toContainText('te avisaré mañana a las 9:00')
+  await page.goto('/automation')
+  const line = page.locator('.flow-line').filter({ hasText: 'Llamar al gestor' })
+  await expect(line).toContainText(/El .+, a las 9:00, mañana/)
+  await expect(line.getByRole('switch')).toBeChecked()
+  await ask('Quita el recordatorio del gestor')
+  const permit = page.getByRole('article', { name: /^Permiso:/ })
+  await expect(permit).toContainText('Llamar al gestor: mañana')
+  await permit.getByRole('button', { name: 'Denegar' }).click()
+  await permit.getByRole('button', { name: 'Denegar' }).click()
+  // El modelo de prueba lo da por hecho igualmente. La pantalla no.
+  await expect(page.getByRole('main')).toContainText('No se ha hecho: quitar recordatorio.')
+  await ask('Quita el recordatorio del gestor')
+  await permit.getByRole('button', { name: 'Permitir', exact: true }).click()
+  await expect(page.getByRole('main')).toContainText('El recordatorio ya no está')
+  await expect(page.getByRole('main')).not.toContainText('No se ha hecho')
+  expect((await data(page, '/automations')).some((a: any) => a.name === 'Llamar al gestor')).toBe(false)
+})
+
+test('la plantilla de recordatorio pide la fecha, no admite una pasada y avisa de lo que falta', async ({ page }) => {
+  await page.goto('/automation')
+  await page.getByRole('button', { name: 'Recordarme algo' }).click()
+  await expect(page).toHaveURL(/\/automation\/.+/)
+  const panel = page.getByRole('complementary', { name: 'Configuración del bloque' })
+  const start = page.locator('.react-flow__node').first()
+  await start.click()
+  const when = panel.getByLabel('Día y hora')
+  await when.fill('2020-01-01T09:00')
+  await expect(panel).toContainText('Esa fecha ya ha pasado')
+  const next = new Date(Date.now() + 3 * 86_400_000)
+  const day = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`
+  await when.fill(`${day}T18:30`)
+  await expect(panel).not.toContainText('Esa fecha ya ha pasado')
+  await expect(start).toContainText('a las 18:30')
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Guardado' })).toBeVisible()
+  await page.getByRole('switch', { name: 'Flujo activado' }).click()
+  await expect(page.getByRole('switch', { name: 'Flujo activado' })).toBeChecked()
+  const saved = (await data(page, '/automations')).find((a: any) => a.name.startsWith('Recordarme'))
+  expect(saved.enabled && saved.graph.nodes[0].config.at).toBe(`${day}T18:30`)
+})
+
+test('los recordatorios cumplidos se apartan y se pueden borrar juntos', async ({ page }) => {
+  await page.goto('/automation')
+  const graph = {
+    nodes: [
+      { id: 'n1', type: 'trigger.once', label: '', config: { at: '2026-01-05T09:00' }, position: { x: 0, y: 0 } },
+      { id: 'n2', type: 'action.notify', label: '', config: { title: 'Pagar el seguro' }, position: { x: 350, y: 0 } },
+    ],
+    edges: [{ id: 'e1', source: 'n1', target: 'n2', branch: '' }],
+  }
+  const headers = { origin: new URL(page.url()).origin }
+  const { id } = await (await page.request.post('/api/automations', { data: { name: 'Pagar el seguro', graph }, headers })).json()
+  const late = await page.request.post(`/api/automations/${id}/enable`, { data: {}, headers })
+  expect((await late.json()).message).toContain('ya ha pasado')
+  await page.request.post(`/api/automations/${id}/run`, { data: {}, headers })
+  const done = page.locator('details').filter({ hasText: '1 recordatorio cumplido' })
+  await expect(done).toBeVisible()
+  await expect(done.getByText('Pagar el seguro')).toBeHidden()
+  await done.locator('summary').click()
+  await expect(done.getByText('Pagar el seguro')).toBeVisible()
+  await done.getByRole('button', { name: 'Eliminar los cumplidos' }).click()
+  await dialog(page).getByRole('button', { name: 'Eliminar' }).click()
+  await expect(done).toHaveCount(0)
+  await page.goto('/automation?view=runs')
+  await expect(page.getByRole('main')).not.toContainText('Pagar el seguro')
+})

@@ -40,6 +40,10 @@ export const RUN_STATUS: Record<RunStatus, { name: string; tone: Tone }> = {
 }
 export const OPEN_RUNS: RunStatus[] = ['queued', 'planning', 'awaiting_plan', 'running', 'waiting_approval']
 
+/** Herramientas que crean o modifican algo cuyo último intento falló o no se autorizó. */
+export const undone = <T extends { name: string; level: number }>(calls: { tool: string; status: string }[], tools: T[]): T[] =>
+  tools.filter((t) => (t.level === 1 || t.level === 2) && ['error', 'denied'].includes(calls.findLast((c) => c.tool === t.name)?.status ?? ''))
+
 export const STEP_STATUS: Record<string, { name: string; tone: Tone }> = {
   pending: { name: 'Pendiente', tone: 'idle' },
   running: { name: 'Trabajando', tone: 'cold' },

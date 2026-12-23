@@ -17,6 +17,15 @@ def _flow(*steps: tuple[str, str, dict[str, Any]], branches: dict[int, str] | No
 
 LIBRARY: list[dict[str, Any]] = [
     {
+        "id": "reminder",
+        "name": "Recordarme algo",
+        "description": "Un aviso el día y a la hora que elijas. También puedes pedirlo en el chat: «recuérdame llamar al gestor mañana a las 9».",
+        "graph": _flow(
+            ("trigger.once", "El día y la hora", {"at": ""}),
+            ("action.notify", "Avisarme", {"title": "Escribe aquí qué hay que recordar", "body": "", "level": "info", "desktop": True}),
+        ),
+    },
+    {
         "id": "daily-brief",
         "name": "Resumen de cada mañana",
         "description": "Cada día a las 9:00, el Gestor revisa tus proyectos y te avisa de lo urgente.",

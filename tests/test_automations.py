@@ -66,7 +66,8 @@ async def test_horario_se_dispara_una_vez_a_su_hora(jarvis):
 
 
 async def test_una_cita_muy_pasada_no_se_ejecuta_a_destiempo(jarvis):
-    automation = add(jarvis, flow(("trigger.schedule", {"cron": "0 9 * * *"}), ("action.notify", {"title": "Tarde"})))
+    steps = ("trigger.schedule", {"cron": "0 9 * * *"}), ("action.agent", {"agent_id": "manager", "task": "Resume mi mañana"})
+    automation = add(jarvis, flow(*steps))
     jarvis.automations._next[next(iter(jarvis.automations._next))] = local_now() - timedelta(hours=7)
     assert jarvis.automations.tick() == 0 and not jarvis.automations.runs(automation)
     assert jarvis.db.one("SELECT 1 AS yes FROM events WHERE type = 'automation.missed'")
@@ -300,7 +301,7 @@ async def test_de_una_frase_a_un_flujo_desactivado(jarvis, model):
 def test_la_biblioteca_es_valida_salvo_lo_que_debe_elegir_el_usuario(jarvis):
     for template in LIBRARY:
         wrong = jarvis.automations.check(AutomationIn(name="x", graph=template["graph"]).graph)
-        assert all("proyecto" in p["message"] for p in wrong), (template["id"], wrong)
+        assert all("proyecto" in p["message"] or "día y hora" in p["message"] for p in wrong), (template["id"], wrong)
 
 
 def test_plantillas_y_comparaciones():

@@ -11,7 +11,7 @@ from cronsim import CronSim, CronSimError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..core.errors import Invalid, explain
-from ..core.util import local_now, strip_accents
+from ..core.util import MONTHS, WEEKDAYS, human_moment, local_now, local_tz, strip_accents
 from ..projects.schedule import topological
 from ..projects.service import Priority
 
@@ -53,6 +53,26 @@ class Schedule(Config):
         except CronSimError:
             raise ValueError("Horario no válido: usa el formato «minuto hora día mes día-semana»") from None
         return value
+
+
+def clock(value: str) -> datetime:
+    """Una cita escrita en la hora del reloj del usuario: «2026-12-24T09:00»."""
+    try:
+        if len(value) < 16:  # un día sin hora no es una cita
+            raise ValueError
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Escribe el día y la hora") from None
+    return (moment if moment.tzinfo else moment.replace(tzinfo=local_tz())).astimezone(local_tz()).replace(second=0, microsecond=0)
+
+
+class Once(Config):
+    at: str = Field(min_length=1, max_length=40)
+
+    @field_validator("at")
+    @classmethod
+    def _valid(cls, value: str) -> str:
+        return f"{clock(value):%Y-%m-%dT%H:%M}"
 
 
 class Filter(Config):
@@ -125,6 +145,7 @@ class Notify(Action):
     title: str = Field(min_length=1, max_length=200)
     body: str = Field("", max_length=1200)
     level: Literal["info", "success", "warning", "error"] = "info"
+    desktop: bool = False  # además, como notificación de macOS aunque los avisos del sistema estén apagados
 
 
 class NewTask(Action):
@@ -142,6 +163,7 @@ class Report(Action):
 
 NODES: dict[str, type[Config]] = {
     "trigger.manual": Manual,
+    "trigger.once": Once,
     "trigger.schedule": Schedule,
     "trigger.event": OnEvent,
     "trigger.document": OnDocument,
@@ -158,6 +180,7 @@ NODES: dict[str, type[Config]] = {
 }
 NAMES = {
     "trigger.manual": "Inicio manual",
+    "trigger.once": "Fecha concreta",
     "trigger.schedule": "Horario",
     "trigger.event": "Suceso",
     "trigger.document": "Documento añadido",
@@ -206,6 +229,10 @@ class Graph(BaseModel):
 
     def triggers(self) -> list[Node]:
         return [n for n in self.nodes if n.type.startswith("trigger.")]
+
+    def only_notifies(self) -> bool:
+        """Un flujo que solo avisa: llegar tarde no hace daño, y no llegar sí."""
+        return all(n.type.startswith("trigger.") or n.type == "action.notify" for n in self.nodes)
 
     def incoming(self, node_id: str) -> list[Edge]:
         return [e for e in self.edges if e.target == node_id]
@@ -308,6 +335,7 @@ FIELD_NAMES = {
     "left": "valor que se compara",
     "event": "suceso",
     "cron": "horario",
+    "at": "día y hora",
 }
 
 
@@ -430,8 +458,29 @@ def next_time(cron: str, after: datetime | None = None) -> datetime:
     return next(CronSim(cron, after or local_now()))
 
 
-def describe_cron(cron: str) -> str:
-    try:
-        return CronSim(cron, local_now()).explain()
-    except CronSimError:
-        return cron
+def describe(node: Node) -> str:
+    """Cuándo salta un disparador de hora, con palabras: «jueves 24 de diciembre a las 9:00», «cada lunes a las 9:00»."""
+    if node.type == "trigger.once":
+        moment = clock(node.config["at"])
+        near = {0: "hoy, ", 1: "mañana, "}.get((moment.date() - local_now().date()).days, "")
+        return near + human_moment(moment)
+    cron = node.config["cron"]
+    minute, hour, day, month, weekday = cron.split()
+    hours = [f"{int(h)}:{int(minute):02}" for h in hour.split(",")] if minute.isdigit() and re.fullmatch(r"[\d,]+", hour) else []
+    at = f"a las {' y '.join([', '.join(hours[:-1]), hours[-1]] if len(hours) > 1 else hours)}" if hours else ""
+    if minute.isdigit() and (hour, day, month, weekday) == ("*", "*", "*", "*"):
+        return "cada hora" + (f", en el minuto {int(minute)}" if int(minute) else " en punto")
+    match (day.isdigit(), month.isdigit(), weekday):
+        case _ if not at:
+            return f"con el horario «{cron}»"
+        case (False, False, "*") if day == month == "*":
+            return f"cada día {at}"
+        case (False, False, "1-5") if day == month == "*":
+            return f"de lunes a viernes {at}"
+        case (False, False, _) if day == month == "*" and weekday.isdigit():
+            return f"cada {WEEKDAYS[int(weekday) - 1]} {at}"  # en cron, 0 y 7 son domingo
+        case (True, False, "*") if month == "*":
+            return f"el día {day} de cada mes {at}"
+        case (True, True, "*"):
+            return f"cada {day} de {MONTHS[int(month) - 1]} {at}"
+    return f"con el horario «{cron}»"

@@ -176,6 +176,9 @@ class OllamaProvider(Provider):
                         result.completion_tokens = chunk.get("eval_count") or 0
                         result.load_ms = (chunk.get("load_duration") or 0) // 1_000_000
                         result.truncated = chunk.get("done_reason") == "length"
+                        if result.tool_calls and not parts and (writing := chunk.get("eval_duration") or 0):
+                            # Una herramienta llega entera cuando ya está escrita: el primer token fue mucho antes.
+                            result.first_token_ms = max(0, int((time.perf_counter() - started) * 1000) - writing // 1_000_000)
         except httpx.TransportError as error:
             raise Unavailable(f"Se perdió la conexión con el modelo local ({type(error).__name__})", code="model_connection") from error
         except json.JSONDecodeError as error:

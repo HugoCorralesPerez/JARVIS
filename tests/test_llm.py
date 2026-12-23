@@ -54,6 +54,19 @@ async def test_ollama_llamadas_a_herramientas():
     assert [(c.name, c.arguments) for c in done.tool_calls] == [("sumar", {"a": 1})]
 
 
+async def test_escribir_una_herramienta_tambien_cuenta_como_escribir():
+    """Llega de golpe al final: sin corregirlo, parecía que el modelo escribía mil tokens por segundo."""
+
+    async def slow():
+        yield json.dumps({"message": {"content": ""}, "done": False}).encode() + b"\n"
+        await asyncio.sleep(0.3)
+        yield json.dumps({"message": {"tool_calls": [{"function": {"name": "sumar", "arguments": {"a": 1}}}]}, "done": False}).encode() + b"\n"
+        yield json.dumps({"message": {"content": ""}, "done": True, "eval_count": 12, "eval_duration": 250_000_000}).encode() + b"\n"
+
+    done = await ollama(lambda request: httpx.Response(200, content=slow())).complete(ask(tools=[TOOL]))
+    assert done.first_token_ms is not None and done.latency_ms - done.first_token_ms >= 240
+
+
 async def test_ollama_apagado_o_sin_el_modelo_se_distinguen():
     def refuse(request):
         raise httpx.ConnectError("no")

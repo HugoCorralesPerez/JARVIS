@@ -11,6 +11,7 @@ import json
 import os
 import re
 from collections.abc import AsyncIterator
+from datetime import date, timedelta
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -116,7 +117,9 @@ def structured(schema: dict[str, Any], text: str) -> dict[str, Any]:
     if "memories" in fields:
         found = re.search(r"[Pp]refiero ([^.\n]+)", text)
         memory = {"type": "preference", "subject": "forma de responder", "content": f"Prefiere {found[1]}", "importance": 7, "valid_until": None} if found else None
-        return {"title": text.strip().split("\n")[-1][:46] or "Conversación", "memories": [memory] if memory else []}
+        return {"memories": [memory] if memory else []}
+    if set(fields) == {"title"}:
+        return {"title": text.strip().split("\n")[-1].strip("«»")[:46] or "Conversación"}
     if "objectives" in fields:
         return PROJECT
     if "steps" in fields:
@@ -145,6 +148,14 @@ def answer(messages: list[dict[str, Any]], tools: set[str]) -> tuple[str, dict[s
             body = "# Informe\n\n## Conclusión\n\nConviene empezar por el catálogo.\n\n## Cifras\n\nLa suma de los números del 1 al 100 es 5050.\n"
             return use("document_create", path="informe.md", title="Informe", markdown=body)
         return "He creado informe.md con la conclusión, las cifras y la recomendación.", None
+    if "recuérdame" in low and "reminder_create" in tools:
+        if not results:
+            return use("reminder_create", text="Llamar al gestor", date=(date.today() + timedelta(days=1)).isoformat(), time="09:00")
+        return "Hecho: te avisaré **mañana a las 9:00** para llamar al gestor.", None
+    if "quita el recordatorio" in low and "reminder_cancel" in tools:
+        if not results:
+            return use("reminder_cancel", reminder="gestor")
+        return "El recordatorio ya no está.", None
     if "suma de los números" in low or "calcula" in low:
         if not results and "code_run" in tools:
             return use("code_run", code="total = sum(range(1, 101))\nprint(total)")
