@@ -23,7 +23,20 @@ from ..tools.javascript import broken
 from ..tools.registry import NO_SOURCES, SourceRegistry, unsourced
 from ..tools.workspace import Workspace
 from . import prompts
-from .plan import Audit, MissionPlan, MissionTask, Recovery, expected_files, plan_shape, recovery_shape, requested_files, verify, writes
+from .plan import (
+    ANSWER,
+    TESTS,
+    Audit,
+    MissionPlan,
+    MissionTask,
+    Recovery,
+    expected_files,
+    plan_shape,
+    recovery_shape,
+    requested_files,
+    verify,
+    writes,
+)
 
 if TYPE_CHECKING:
     from ..core.services import Services
@@ -758,11 +771,7 @@ class MissionService:
                 ]
                 continue
             if audit["usable"]:
-                # Las comprobaciones objetivas pasan y solo quedan reparos de opinión: se acepta dejando constancia.
-                self._s.runner.message(
-                    run_id, task_id, "auditor", "jarvis", "approval", f"Aceptado con reservas: {'; '.join(audit['issues'])}"
-                )
-                self._task(task_id, run_id, status="completed", finished_at=now_iso())
+                self._accept(run_id, task_id, audit)
                 return
             outcome = await self._recover_task(run, task, audit, control)
             if outcome is None:
@@ -776,6 +785,11 @@ class MissionService:
             messages, state, calls = [Message("system", self._s.runner.system_prompt(agent, tools)), Message("user", brief)], None, []
             attempts, maximum = 0, 1
             self._s.runner.message(run_id, task_id, "jarvis", agent["id"], "assignment", brief)
+
+    def _accept(self, run_id: str, task_id: str, audit: dict[str, Any]) -> None:
+        """Se da por bueno con lo que queda pendiente a la vista: lo leen quienes siguen y sale en la entrega."""
+        self._s.runner.message(run_id, task_id, "auditor", "jarvis", "approval", f"Aceptado con reservas: {'; '.join(audit['issues'])}")
+        self._task(task_id, run_id, status="completed", finished_at=now_iso())
 
     @staticmethod
     def _inputs(task: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> Rows:
@@ -804,7 +818,7 @@ class MissionService:
         for path in [f for f in workspace.files() if f.name in produced][:20]:
             error = await broken(self._s.sandbox, workspace.root, path)
             if error:
-                checks.append({"name": f"El JavaScript de {path.name} no se puede leer", "ok": False, "detail": error})
+                checks.append({"name": f"El JavaScript de {path.name} no se puede leer", "ok": False, "detail": error, "sure": True})
         return checks
 
     async def _audit_task(
@@ -816,7 +830,7 @@ class MissionService:
         checks = verify(workspace.root, workspace.files(), task["deliverable"], output, artifacts, calls)
         checks += await self._pages_work(workspace, artifacts)
         if problem:
-            checks.append({"name": "Terminó el trabajo", "ok": False, "detail": problem})
+            checks.append({"name": "Terminó el trabajo", "ok": False, "detail": problem, "sure": True})
         failed = [c for c in checks if not c["ok"]]
         absent = [name for name in expected_files(task["deliverable"]) if any(c["name"] == f"Existe {name}" for c in failed)]
         tools = self._s.runner.offered(self._s.agents.usable(task["agent_id"]))
@@ -883,7 +897,15 @@ class MissionService:
             "auditor",
             task["id"],
         )
-        return {**audit.model_dump(), "checks": checks, "summary": summary, "usable": not failed and bool(output), "reviewed": reviewed}
+        return {
+            **audit.model_dump(),
+            "checks": checks,
+            "summary": summary,
+            "reviewed": reviewed,
+            "usable": bool(output) and not any(c["sure"] for c in failed),  # solo quedan reparos de opinión
+            # Lo prometido está, aunque tenga fallos.
+            "delivered": bool(output) and not absent and not problem and all(c["name"] != ANSWER for c in failed),
+        }
 
     @staticmethod
     def _excerpt(workspace: Workspace, artifact: dict[str, Any], limit: int) -> str:
@@ -926,24 +948,31 @@ class MissionService:
             except JarvisError as error:
                 decision = Recovery(action="abort", reason=f"No se pudo decidir cómo seguir: {error.message}")
         valid = {a["id"]: a for a in agents}
-        agent = valid.get(decision.agent) if decision.action == "reassign" else valid.get(task["agent_id"])
+        named = [a for a in valid if a != task["agent_id"] and re.search(rf"\b{a}\b", f"{decision.reason} {decision.instructions}")]
+        chosen = (decision.agent or next(iter(named), "")) if decision.action == "reassign" else ""  # a veces solo lo nombra en el motivo
+        agent = valid.get(chosen or task["agent_id"])
+        again = decision.action in ("retry", "reassign") and agent is not None
         self._note(
             run_id,
             "decision",
-            {
+            "Se acepta con sus fallos a la vista"
+            if audit["delivered"] and not again
+            else {
                 "retry": "Se reintenta con otro encargo",
                 "reassign": "Se cambia de agente",
                 "skip": "Se continúa sin esta tarea",
                 "abort": "La tarea no se puede completar",
             }[decision.action],
-            {"task": task["title"], "reason": decision.reason, "agent": decision.agent},
+            {"task": task["title"], "reason": decision.reason, "agent": chosen},
             task_id=task["id"],
         )
-        if decision.action in ("retry", "reassign") and agent:
+        if again and agent:
             instructions = decision.instructions if len(decision.instructions) >= 15 else task["instructions"]
             self._db.update("run_tasks", task["id"], {"agent_id": agent["id"], "instructions": instructions, "state": "null"})
             return agent, instructions
-        if decision.action == "skip":
+        if audit["delivered"]:  # lo que hay vale más que nada: se entrega con sus fallos a la vista
+            self._accept(run_id, task["id"], audit)
+        elif decision.action == "skip":
             self._task(task["id"], run_id, status="skipped", error=f"{issues}. {decision.reason}", finished_at=now_iso())
         else:
             self._task(task["id"], run_id, status="failed", error=f"{issues}. {decision.reason}", finished_at=now_iso())
@@ -980,6 +1009,8 @@ class MissionService:
         text = SourceRegistry(run["options"].get("sources")).clean(text)
         if missing := self._missing(run, pending):
             text += "\n\n---\n\n**Sin hacer:**\n" + "\n".join(f"- {line}" for line in missing)
+        if faults := self._faults(done):
+            text += "\n\n---\n\n**Entregado con fallos:**\n" + "\n".join(f"- {line}" for line in faults)
         if self._bare(run, done):
             web = self._s.settings.integrations.web
             text += f"\n\n---\n\n{NO_SOURCES} " + (
@@ -999,6 +1030,16 @@ class MissionService:
             lines.append(f"{task['title']}." + (f" No se ha creado {' ni '.join(absent)}." if absent else ""))
         told = " ".join(lines)
         return lines + [f"No se ha creado {name}, que habías pedido." for name in self._wanted(run) if name not in told]
+
+    @staticmethod
+    def _faults(tasks: Rows) -> Strings:
+        """Lo que se ha entregado sin pasar una comprobación, dicho por el programa y no por el modelo."""
+        return [
+            f"{task['title']}. {check['detail'] if check['name'] == TESTS else f'{check["name"]}: {check["detail"]}'}"
+            for task in tasks
+            for check in (task["audit"] or {}).get("checks", [])
+            if not check["ok"] and check.get("sure")
+        ]
 
     def _bare(self, run: dict[str, Any], tasks: Rows) -> bool:
         """Se investigó y nadie consultó nada. El usuario tiene que saberlo, lo cuente o no el modelo."""

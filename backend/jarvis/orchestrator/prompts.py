@@ -70,6 +70,16 @@ def objective(goal: str, criteria: list[str]) -> str:
     return f"OBJETIVO DE LA MISIÓN\n{goal}" + ("\n\nCRITERIOS DE ÉXITO\n" + "\n".join(f"- {c}" for c in criteria) if criteria else "")
 
 
+def _state(task: dict[str, Any]) -> str:
+    """Quien sigue tiene que saber con qué fallos recibe lo anterior: si no, lo cuenta como perfecto."""
+    if task["status"] != "completed":
+        return "NO SE COMPLETÓ"
+    audit = task.get("audit") or {}
+    return (
+        f"terminada CON FALLOS: {clip('; '.join(audit['issues']), 400)}" if audit.get("issues") and not audit["approved"] else "terminada"
+    )
+
+
 def assignment(
     goal: str,
     criteria: list[str],
@@ -90,7 +100,7 @@ def assignment(
         parts.append(
             "RESULTADOS DE TAREAS ANTERIORES\n"
             + "\n\n".join(
-                f"## {i['title']} ({i['agent_id']}, {'terminada' if i['status'] == 'completed' else 'NO SE COMPLETÓ'})\n"
+                f"## {i['title']} ({i['agent_id']}, {_state(i)})\n"
                 f"{clip(i['output'] or 'Sin resultado', share if i['key'] in direct else 700)}"
                 for i in inputs
             )

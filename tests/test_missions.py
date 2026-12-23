@@ -313,6 +313,64 @@ async def test_una_tarea_que_falla_no_arrastra_a_las_independientes_y_se_dice(ja
     assert run["status"] != "completed" or run["status_reason"], "una entrega parcial tiene que decirlo"
 
 
+@pytest.mark.parametrize(
+    ("text", "claims"),
+    [
+        ("He creado app.py con todo.", True),
+        ("Archivos generados:\n- `app.py`: el programa", True),
+        ("**Archivos creados:** app.py y otros", True),
+        ("| `informe.md` | ✅ **Creado** (6085 bytes) |\n| `app.py` | ❌ Pendiente |", False),
+        ("Aún no se ha creado app.py: lo hará el Programador.", False),
+        ("Informe creado.\nEl siguiente paso es app.py", False),
+        ("Una vez creado app.py, ejecútalo.", False),
+    ],
+)
+def test_decir_que_se_ha_creado_un_archivo_no_es_nombrarlo(text, claims):
+    """Una tabla con lo pendiente se leyó como una mentira, y se perdió una misión entera con el informe bien hecho."""
+    from jarvis.orchestrator.plan import _claims
+
+    assert _claims(text, "app.py") is claims
+
+
+async def test_una_sospecha_sobre_el_texto_no_tira_el_trabajo(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Explicar", "strategist"), step("Usarlo", "analyst", 1)))
+    model.on("Eres el Estratega", "La explicación completa está aquí. He creado anexo.md con el resto.")
+    model.on("Eres el Analista", "El análisis de la explicación, completo.")
+    run = await finish(jarvis, jarvis.missions.create("Explica algo y úsalo")["id"])
+    first, second = jarvis.missions.tasks(run["id"])
+    assert (run["status"], first["status"], second["status"]) == ("completed", "completed", "completed")
+    assert first["attempts"] == 2 and "Afirma haber creado anexo.md" in " ".join(run["audit"]["issues"])
+    assert not any(s["type"] == "decision" and "Explicar" in str(s["content"]) for s in jarvis.missions.detail(run["id"])["steps"][1:])
+
+
+async def test_un_programa_con_pruebas_que_fallan_se_entrega_diciendolo(jarvis, model):
+    """Antes se perdía el programa y todo lo que dependía de él. Ahora llega, y los fallos los cuenta JARVIS, no el modelo."""
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="suma.py"), step("Informar", "analyst", 1, deliverable="informe.md")))
+    code = call("files_write", path="suma.py", content="def suma(a, b):\n    return a - b\n")
+    tests = "from suma import suma\n\n\ndef test_suma():\n    assert suma(1, 1) == 2\n\n\ndef test_cero():\n    assert suma(0, 0) == 0\n"
+    model.on("Eres el Programador", code, call("files_write", path="test_suma.py", content=tests), call("tests_run"), "Listo: suma.py funciona.")
+    model.wants("action", {"action": "abort", "reason": "No sale"})
+    model.on("Eres el Analista", call("document_create", path="informe.md", title="Informe", markdown="# Informe\n\nLa suma, explicada."), "Está en informe.md.")
+    model.on("Eres JARVIS. Tu equipo ha terminado", "Todo perfecto: suma.py funciona.")
+    run = await finish(jarvis, jarvis.missions.create("Haz una suma e informa")["id"])
+    first, second = jarvis.missions.tasks(run["id"])
+    assert (run["status"], first["status"], second["status"]) == ("completed", "completed", "completed"), run["error"]
+    assert run["result"].endswith("**Entregado con fallos:**\n- Programar. Hay pruebas que fallan: 1 de 2")
+    assert run["status_reason"] == "Terminada con reservas del auditor"
+    brief = next(r.messages[-1].content for r in model.requests if "Eres el Analista" in r.messages[0].content)
+    assert "Programar (coder, terminada CON FALLOS: Pruebas automáticas: Hay pruebas que fallan: 1 de 2" in brief
+
+
+async def test_si_solo_nombra_al_agente_en_el_motivo_tambien_vale(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Redactar", "researcher")))
+    model.on("Eres el Investigador", "No.")
+    model.on("Eres el Estratega", "Aquí está la redacción completa que se pedía.")
+    model.wants("action", {"action": "reassign", "agent": "", "reason": "El agente 'researcher' no puede: mejor 'strategist'"})
+    run = await finish(jarvis, jarvis.missions.create("Redacta un texto")["id"])
+    assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["agent_id"] == "strategist"
+
+
 async def test_el_coordinador_cambia_de_agente_cuando_uno_se_atasca(jarvis, model):
     model.wants(PLAN_FIELD, plan(step("Redactar", "researcher")))
     model.on("Eres el Investigador", "No.")

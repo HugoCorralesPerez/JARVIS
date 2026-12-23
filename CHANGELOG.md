@@ -43,6 +43,7 @@ Primera versión completa.
 - El plan y el coordinador podían pasar un informe a un agente que no puede escribir archivos. Ahora solo a quien puede.
 - El Estratega y el Gestor no podían leer los archivos que dejaba el equipo. Ahora sí.
 - Al presentar el resultado, JARVIS podía decir que había corregido un archivo sin tocarlo. Ahora solo puede corregir su texto, y el programa añade la lista de lo que no se ha hecho.
+- Una misión entera podía perderse por una sola tarea con pegas, incluso por una sospecha equivocada sobre su texto. Ahora lo entregado se conserva, los demás agentes saben con qué fallos lo reciben y JARVIS te los enumera al final.
 - El Auditor rechazaba documentos completos por «estar cortados»: le llegaba un extracto sin decirle que lo era. Ahora se le dice y ve bastante más.
 - El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.

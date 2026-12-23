@@ -120,9 +120,22 @@ async def shell_run(ctx: ToolContext, args: ShellArgs) -> ToolResult:
     return _verdict(ctx, *launched) if "pytest" in argv or "--test" in argv else _outcome(ctx, *launched)
 
 
+def _count(output: str) -> tuple[int, int]:
+    """Cuántas pruebas hay y cuántas fallan, según el resumen final de pytest o de Node."""
+    last = (output.strip().splitlines() or [""])[-1]
+    found = re.findall(r"(\d+) (passed|failed|error)", last)
+    found = found or [(number, kind) for kind, number in re.findall(r"(?m)^(?:ℹ|#) (pass|fail) (\d+)", output)]
+    return sum(int(n) for n, _ in found), sum(int(n) for n, kind in found if not kind.startswith("pass"))
+
+
 def _verdict(ctx: ToolContext, result: SandboxResult, created: list[dict[str, Any]]) -> ToolResult:
     """Lo mismo lance las pruebas con su herramienta o a mano: si pasan o no, y qué mirar si no pasan."""
-    outcome = _outcome(ctx, result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
+    total, bad = _count(result.stdout)
+    if not total:
+        heading = "NO SE HA EJECUTADO NINGUNA PRUEBA"
+    else:
+        heading = f"TODAS LAS PRUEBAS PASAN: {total}" if result.ok else f"HAY PRUEBAS QUE FALLAN: {bad} de {total}"
+    outcome = _outcome(ctx, result, created, heading)
     if not result.ok:  # un modelo pequeño ve que la prueba está mal y, aun así, la deja fallando
         outcome.text += (
             "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "

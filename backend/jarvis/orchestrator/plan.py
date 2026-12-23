@@ -27,6 +27,7 @@ SOURCE = re.compile(
     r"(?i)\b(?:de|del|desde|con|sobre|según|contra|(?:us|le|anali[zc]|resum|revis|mir|consult|abr|compar|proces|carg|interpret|explic|traduc|corrig|audit|extra)\w*)"
     r"\s+(?:(?:el|la|los|las|mi|mis|archivo|fichero|datos|tabla)\s+)*[«\"'`(]*$"
 )
+TESTS, ANSWER = "Pruebas automáticas", "Hay respuesta"
 SIMULATED = re.compile(r"(?i)\b(?:simulad|simulaci|aleatori|al azar|fictici|inventad|de ejemplo|de muestra|de prueba)")
 CLAIM = r"\b(?:(?:cread|guardad|generad|exportad|añadid|redactad)[oa]s?|escrit[oa]s?|creé|guardé|generé|exporté|escribí)\b"
 
@@ -161,14 +162,24 @@ def _locate(root: Path, files: list[Path], name: str) -> Path | None:
     return next((f for f in files if f.name == Path(name).name), None)
 
 
+def _claims(output: str, name: str) -> bool:
+    """¿Dice que ha creado ese archivo? «No he creado app.py» o una tabla con «app.py · Pendiente» no lo dicen."""
+    for match in re.finditer(rf"(?i){CLAIM}(?:[^.\n|]{{0,80}}|[^.\n|]{{0,40}}:\s*\n[\s>*•`-]*){re.escape(name)}", output):
+        line = output[output.rfind("\n", 0, match.start()) + 1 : match.start()]
+        if not re.search(r"(?i)\b(?:no|ni|sin|nunca|tampoco|falta|pendiente|cuando|una vez)\b[^.;:]*$", line):
+            return True
+    return False
+
+
 def verify(
     root: Path, files: list[Path], deliverable: str, output: str, artifacts: list[dict[str, Any]], calls: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
     """Hechos comprobables antes de pedir opinión a nadie: ¿existe?, ¿tiene contenido?, ¿es válido?, ¿pasan las pruebas?"""
     checks: list[dict[str, Any]] = []
 
-    def check(name: str, ok: bool, detail: str = "") -> None:
-        checks.append({"name": name, "ok": ok, "detail": detail})
+    def check(name: str, ok: bool, detail: str = "", *, sure: bool = True) -> None:
+        """`sure`: es un hecho. Lo que solo se deduce del texto puede pedir una corrección, pero no tirar el trabajo."""
+        checks.append({"name": name, "ok": ok, "detail": detail, "sure": sure})
 
     expected = expected_files(deliverable)
     for name in expected:
@@ -180,9 +191,9 @@ def verify(
         )
     produced = {Path(a["path"]).name for a in artifacts}
     present = {f.name for f in files}
-    claimed = {Path(n).name for n in FILE.findall(output) if re.search(rf"(?i){CLAIM}[^.]{{0,80}}{re.escape(n)}", output)}
+    claimed = {Path(n).name for n in FILE.findall(output) if _claims(output, n)}
     for name in sorted(claimed - present - produced - {Path(n).name for n in expected}):  # si se esperaba, ya consta que falta
-        check(f"Afirma haber creado {name}", False, "ese archivo no existe")
+        check(f"Afirma haber creado {name}", False, "ese archivo no existe", sure=False)
     for artifact in artifacts:
         path = next((f for f in files if f.name == Path(artifact["path"]).name), None)
         if path is None:
@@ -195,10 +206,11 @@ def verify(
                 json.loads(path.read_text(encoding="utf-8"))
                 check(f"{path.name} es JSON válido", True)
         except (SyntaxError, ValueError) as error:
-            check(f"{path.name} es válido", False, str(error)[:160])
+            check(f"{path.name} tiene un error de escritura", False, str(error)[:160])
     tests = [c for c in calls if c["tool"] in ("tests_run", "shell_run") and c["status"] == "ok" and "PRUEBAS" in c["summary"][:30]]
     if tests:
-        check("Pruebas automáticas", "TODAS LAS PRUEBAS PASAN" in tests[-1]["summary"], tests[-1]["summary"][:160])
+        said = tests[-1]["summary"].split(" Código de salida")[0][:160].capitalize()
+        check(TESTS, said.startswith("Todas las pruebas pasan"), said)
     elif any(f.name.startswith("test_") for f in files if f.name in produced):
         check("Pruebas ejecutadas", False, "hay pruebas escritas pero no se han ejecutado")
     if any(c["summary"].startswith(MADE_UP[:20]) for c in calls):
@@ -209,7 +221,7 @@ def verify(
             if SIMULATED.search(written)
             else "los ha generado un programa al azar y se presentan como reales: di que son simulados o quítalos"
         )
-        check("Dice que los datos son simulados", not said, said)
+        check("Dice que los datos son simulados", not said, said, sure=False)
     if HOLLOW.fullmatch(output) and not artifacts:
-        check("Hay respuesta", False, "la respuesta está vacía o no dice nada")
+        check(ANSWER, False, "la respuesta está vacía o no dice nada")
     return checks
