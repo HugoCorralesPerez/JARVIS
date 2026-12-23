@@ -59,6 +59,9 @@ Primera versión completa.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
 - Ese aviso desaparecía de la entrega si el Investigador leía después un archivo de otro agente. Lo que escribe el equipo ya no cuenta como fuente.
 - Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
+- Si te ibas con una misión en marcha, el Mac se dormía a los pocos minutos y el trabajo se quedaba parado. Ahora sigue despierto mientras haya trabajo, salvo con poca batería.
+- El plan separaba escribir un programa de probarlo, y el segundo agente empezaba de cero. Ahora son una sola tarea.
+- Tras cambiar unas líneas de un archivo, los agentes lo releían a trozos para ver cómo había quedado. Ahora el resultado del cambio ya lo enseña.
 - Si movías la carpeta del proyecto, `./jarvis setup` fallaba y JARVIS no arrancaba. Ahora se adapta sin repetir descargas.
 - Si JARVIS se actualizaba con una pestaña abierta, al cambiar de sección podía fallar. Ahora la pestaña carga la versión nueva y va adonde ibas.
 - Al cancelar o borrar una tarea, las que esperaban por ella seguían marcadas como bloqueadas.

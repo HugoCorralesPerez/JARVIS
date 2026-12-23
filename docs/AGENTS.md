@@ -58,6 +58,8 @@ Trabajan dos misiones a la vez, porque comparten el modelo; las demás hacen col
 
 **Pausar** detiene el trabajo en un punto seguro y lo guarda en disco. **Reanudar** continúa desde ahí, también tras apagar el Mac. Una misión que se queda sin presupuesto o sin modelo queda en pausa, no se pierde.
 
+Mientras hay una en marcha, JARVIS evita que el Mac se duerma por inactividad; esperar tu respuesta no cuenta. Con menos de un 20 % de batería y sin enchufar deja que se duerma, y al despertar sigue. La tapa cerrada siempre lo duerme. Se desactiva en Settings → Autonomía.
+
 ### Límites
 
 | Límite | De fábrica |
