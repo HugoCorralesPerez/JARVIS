@@ -7,7 +7,7 @@ import subprocess
 from .db import Database
 from .events import EventBus
 from .settings import SettingsStore
-from .util import new_id, now_iso
+from .util import new_id, now_iso, plain
 
 
 class Notifier:
@@ -17,7 +17,7 @@ class Notifier:
         self._settings = settings
 
     def send(self, title: str, body: str = "", *, level: str = "info", link: str = "") -> str:
-        notification_id, title, body = new_id("ntf"), title[:160], body[:1000]
+        notification_id, title, body = new_id("ntf"), plain(title)[:160], plain(body)[:1000]
         row = {
             "id": notification_id,
             "title": title,

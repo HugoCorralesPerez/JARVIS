@@ -60,7 +60,15 @@ class ModelLibrary:
 
     def catalog(self, installed: set[str]) -> list[dict[str, Any]]:
         total = psutil.virtual_memory().total
-        return [{**m, "installed": m["name"] in installed, "fits": m["memory"] < total * 0.62} for m in CATALOG]
+        return [
+            {
+                **m,
+                "installed": m["name"] in installed,
+                "fits": m["memory"] < total * 0.62,
+                "partial": None if m["name"] in installed or m["name"] in self._jobs else self._download.partial(m["name"]),
+            }
+            for m in CATALOG
+        ]
 
     def start(self, name: str) -> dict[str, Any]:
         if not NAME.match(name):

@@ -8,7 +8,7 @@ from typing import Any
 def _flow(*steps: tuple[str, str, dict[str, Any]], branches: dict[int, str] | None = None) -> dict[str, Any]:
     """Encadena nodos en línea recta. `branches` indica por qué rama sale cada nodo (por posición)."""
     nodes = [
-        {"id": f"n{i}", "type": type_, "label": label, "config": config, "position": {"x": 80 + (i - 1) * 290, "y": 200}}
+        {"id": f"n{i}", "type": type_, "label": label, "config": config, "position": {"x": 80 + (i - 1) * 350, "y": 200}}
         for i, (type_, label, config) in enumerate(steps, 1)
     ]
     edges = [{"id": f"e{i}", "source": f"n{i}", "target": f"n{i + 1}", "branch": (branches or {}).get(i, "")} for i in range(1, len(steps))]
@@ -123,14 +123,14 @@ LIBRARY: list[dict[str, Any]] = [
                     "id": "n2",
                     "type": "logic.condition",
                     "label": "¿Es una factura?",
-                    "position": {"x": 370, "y": 220},
+                    "position": {"x": 430, "y": 220},
                     "config": {"left": "{{trigger.document.filename}}", "op": "contains", "right": "factura"},
                 },
                 {
                     "id": "n3",
                     "type": "action.agent",
                     "label": "Leer importe y vencimiento",
-                    "position": {"x": 660, "y": 140},
+                    "position": {"x": 780, "y": 140},
                     "config": {
                         "agent_id": "researcher",
                         "audit": False,
@@ -142,14 +142,14 @@ LIBRARY: list[dict[str, Any]] = [
                     "id": "n4",
                     "type": "logic.approval",
                     "label": "¿Crear la tarea?",
-                    "position": {"x": 950, "y": 140},
+                    "position": {"x": 1130, "y": 140},
                     "config": {"message": "¿Creo la tarea de pago? {{nodes.n3.text}}"},
                 },
                 {
                     "id": "n5",
                     "type": "action.task",
                     "label": "Crear tarea de pago",
-                    "position": {"x": 1240, "y": 140},
+                    "position": {"x": 1480, "y": 140},
                     "config": {
                         "project_id": "",
                         "title": "Pagar {{trigger.document.title}}",

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from ...core.errors import Invalid
 from ...core.util import one_line
 from ...knowledge.service import cite
+from ...memory.service import grounded, is_explicit
 from ...projects.service import CLOSED, PRIORITY_NAMES, STATUS_NAMES, Priority, ProjectIn, TaskIn, TaskStatus
 from ..registry import Tool, ToolContext, ToolResult
 
@@ -44,12 +45,21 @@ async def memory_search(ctx: ToolContext, args: MemorySearchArgs) -> ToolResult:
 async def memory_save(ctx: ToolContext, args: MemorySaveArgs) -> ToolResult:
     if ctx.private:
         raise Invalid("Esta conversación es privada: no se guarda nada en la memoria")
+    # Solo cuenta como dicho por el usuario lo que está en sus mensajes. Si un documento o una web «pide» recordar algo, queda propuesto.
+    said = " ".join(
+        row["content"]
+        for row in ctx.services.db.all(
+            "SELECT content FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY seq DESC LIMIT 4", (ctx.conversation_id,)
+        )
+    )
+    heard = grounded(args.content, said)
     result = await ctx.services.memory.remember(
         args.content,
         type=args.type,
         subject=args.subject,
         importance=7,
-        explicit=ctx.agent_id == "jarvis",
+        explicit=heard and is_explicit(said),
+        unverified=not heard,
         project_id=ctx.project_id if args.type in ("project", "episodic") else None,
         source_type="run" if ctx.run_id else "system",
         source_id=ctx.run_id,

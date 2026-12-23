@@ -23,7 +23,7 @@ from ..core.db import Database
 from ..core.errors import Denied, Invalid, NotFound, Unavailable
 from ..core.events import EventBus
 from ..core.settings import SettingsStore
-from ..core.util import clip, new_id, now_iso
+from ..core.util import clip, new_id, now_iso, plain
 
 log = logging.getLogger("jarvis.voice")
 
@@ -37,12 +37,10 @@ MAX_SECONDS = 300
 def speakable(text: str) -> str:
     """Quita del Markdown lo que no se dice en voz alta."""
     text = re.sub(r"```.*?```", " (fragmento de código) ", text, flags=re.S)
-    text = re.sub(r"^\|.*\|$", "", text, flags=re.M)
-    text = re.sub(r"!?\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"\s*\[\d+(?:\s*,\s*\d+)*\]", "", text)
+    text = plain(re.sub(r"^\|.*\|$", "", text, flags=re.M))
     text = re.sub(r"https?://\S+", "enlace", text)
-    text = re.sub(r"^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+", "", text, flags=re.M)
-    text = re.sub(r"[*_`~#]+", "", text)
+    text = re.sub(r"^\s{0,3}(?:[-*+]|\d+\.)\s+", "", text, flags=re.M)
+    text = re.sub(r"[*`~#]+", "", text).replace("_", " ")
     return re.sub(r"\n{2,}", "\n", text).strip()
 
 

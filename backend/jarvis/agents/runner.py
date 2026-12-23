@@ -18,7 +18,7 @@ from ..core.errors import JarvisError
 from ..core.events import EventBus
 from ..core.redact import redact, redact_data
 from ..core.settings import PartialProfile, SettingsStore
-from ..core.util import clip, dumps, estimate_tokens, local_now, now_iso, one_line
+from ..core.util import clip, dumps, estimate_tokens, local_now, now_iso, one_line, plain
 from ..llm.base import Message, OnText, ToolCall, ToolSpec
 from ..llm.gateway import NORMAL, ModelGateway
 from ..tools.executor import Outcome, ToolExecutor
@@ -364,7 +364,7 @@ class AgentRunner:
             persist=False,
             actor=sender,
             run_id=run_id,
-            data={"from": sender, "to": receiver, "kind": kind, "preview": one_line(content, 160)},
+            data={"from": sender, "to": receiver, "kind": kind, "preview": one_line(plain(content), 160)},
         )
 
     def step(self, ctx: ToolContext, type: str, title: str, content: dict[str, Any], duration_ms: int | None = None) -> None:

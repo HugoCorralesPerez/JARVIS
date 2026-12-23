@@ -160,7 +160,7 @@ class AutomationEngine:
                     node = ("action.task", {"project_id": "", "title": step.text[:200]})
                 case _:
                     node = ("logic.approval", {"message": step.text[:600]})
-            nodes.append({"id": f"n{number}", "type": node[0], "config": node[1], "position": {"x": 80 + (number - 1) * 290, "y": 200}})
+            nodes.append({"id": f"n{number}", "type": node[0], "config": node[1], "position": {"x": 80 + (number - 1) * 350, "y": 200}})
         edges = [
             {
                 "id": f"e{i}",

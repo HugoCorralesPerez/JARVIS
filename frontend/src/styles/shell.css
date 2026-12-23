@@ -1,0 +1,368 @@
+/* ── El cielo ────────────────────────────────────────────────────────
+   Tres luces fijas cuya intensidad depende del estado real. En reposo no hay animación ninguna, y cuando la hay
+   avanza a saltos imperceptibles (unos 8 por segundo): la GPU es para los modelos, no para el fondo. */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background:
+    radial-gradient(90vmax 60vmax at 78% -12%, #3a1f8f 0%, transparent 62%),
+    radial-gradient(80vmax 60vmax at -8% 108%, #2b1672 0%, transparent 60%),
+    linear-gradient(160deg, #150a35, #0c0620 55%, #12082c);
+}
+.sky i {
+  position: absolute;
+  inset: -22%;
+  opacity: 0;
+  transition: opacity 1.8s ease;
+}
+.sky .violet {
+  opacity: 1;
+  background:
+    radial-gradient(46vmax 34vmax at 74% 24%, rgb(124 72 255 / 0.58), transparent 68%),
+    radial-gradient(40vmax 30vmax at 26% 78%, rgb(93 52 208 / 0.6), transparent 70%),
+    radial-gradient(30vmax 22vmax at 58% 60%, rgb(166 60 214 / 0.26), transparent 70%);
+}
+.sky .cyan {
+  background:
+    radial-gradient(44vmax 26vmax at 66% 20%, rgb(0 214 255 / 0.5), transparent 68%),
+    radial-gradient(34vmax 22vmax at 34% 66%, rgb(0 240 255 / 0.27), transparent 70%),
+    radial-gradient(24vmax 40vmax at 88% 70%, rgb(59 130 246 / 0.4), transparent 70%);
+}
+.sky .rose {
+  background:
+    radial-gradient(48vmax 30vmax at 82% 82%, rgb(255 0 110 / 0.5), transparent 68%),
+    radial-gradient(30vmax 24vmax at 94% 40%, rgb(255 106 61 / 0.36), transparent 70%),
+    radial-gradient(30vmax 20vmax at 40% 98%, rgb(214 0 140 / 0.32), transparent 70%);
+}
+.sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: 0.09;
+  mix-blend-mode: overlay;
+  background: url('/grain.svg');
+}
+[data-mood~='working'] .sky .cyan,
+[data-mood~='needs'] .sky .rose {
+  opacity: 1;
+}
+[data-mood~='working'] .sky .violet {
+  opacity: 0.72;
+}
+[data-mood~='offline'] .sky {
+  filter: saturate(0.12) brightness(0.8);
+}
+[data-mood~='working'] .sky .cyan {
+  animation: drift 44s steps(352) infinite alternate;
+}
+[data-mood~='needs'] .sky .rose {
+  animation: drift 60s steps(300) infinite alternate-reverse;
+}
+@keyframes drift {
+  to {
+    transform: translate3d(-9%, 7%, 0) rotate(9deg) scale(1.1);
+  }
+}
+
+/* ── Armazón ───────────────────────────────────────────────────────── */
+.shell {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: 20px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  background: linear-gradient(180deg, rgb(16 8 40 / 0.62), rgb(16 8 40 / 0.36));
+  box-shadow: 1px 0 0 var(--edge);
+  z-index: 20;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 2px 10px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+  & svg {
+    width: 30px;
+    height: 30px;
+  }
+}
+.nav {
+  display: grid;
+  gap: 3px;
+}
+.nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 43px;
+  padding: 0 12px;
+  border-radius: 13px;
+  font-weight: 530;
+  color: var(--ink-2);
+  transition: color 0.2s;
+  & svg {
+    width: 19px;
+    height: 19px;
+    stroke-width: 1.9;
+    transition: transform 0.45s var(--spring);
+  }
+  &:hover {
+    color: var(--ink);
+    & svg {
+      transform: scale(1.13);
+    }
+  }
+  &.active {
+    color: var(--ink);
+  }
+}
+.nav-mark {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 13px;
+  background: linear-gradient(100deg, rgb(124 85 239 / 0.62), rgb(0 200 255 / 0.2));
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.2) inset,
+    0 10px 26px -14px rgb(93 52 208 / 0.9);
+}
+.badge {
+  margin-left: auto;
+  min-width: 21px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--lift-2);
+  &.cold {
+    background: var(--cold-soft);
+    color: var(--cold);
+  }
+  &.warm {
+    background: var(--warm-fill);
+    color: #fff;
+  }
+  &.bad {
+    background: var(--bad-soft);
+    color: var(--bad);
+  }
+}
+.rail-foot {
+  margin-top: auto;
+  display: grid;
+  gap: 8px;
+}
+.engine {
+  display: grid;
+  gap: 3px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--lift);
+  font-size: 12.5px;
+  line-height: 1.4;
+  transition: background 0.2s;
+  &:hover {
+    background: var(--lift-2);
+  }
+  & b {
+    font-weight: 600;
+    font-size: 13px;
+  }
+}
+
+.stage {
+  min-width: 0;
+  --pad: clamp(18px, 2.6vw, 44px);
+  padding: 20px var(--pad) 56px;
+}
+.stage.flush {
+  padding-bottom: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.topline {
+  position: absolute;
+  top: 20px;
+  right: clamp(18px, 2.6vw, 44px);
+  z-index: 15;
+  display: flex;
+  gap: 8px;
+}
+.shell > main {
+  position: relative;
+  min-width: 0;
+}
+.bell {
+  position: relative;
+  & .dot {
+    position: absolute;
+    top: 8px;
+    right: 9px;
+  }
+}
+.decide {
+  height: 40px;
+  padding: 0 16px 0 13px;
+  gap: 9px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 620;
+  color: #fff;
+  background: var(--warm-fill);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.35) inset,
+    0 0 34px -6px rgb(255 0 110 / 0.75);
+  transition: transform 0.4s var(--spring);
+  &:hover {
+    transform: scale(1.035);
+  }
+}
+
+.page-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px 24px;
+  padding: 2px 0 26px;
+  /* El título deja sitio a los botones fijos de arriba a la derecha; las acciones van debajo de ellos. */
+  & .page-title {
+    grid-column: 1 / -1;
+    padding-right: 246px;
+  }
+  & h1 {
+    font-size: clamp(34px, 4.1vw, 58px);
+  }
+  & p {
+    color: var(--ink-2);
+    max-width: 62ch;
+  }
+  & .page-actions {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+}
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  margin-bottom: 9px;
+  &:hover {
+    color: var(--ink);
+  }
+}
+
+.menu-button {
+  display: none;
+}
+@media (max-width: 1080px) {
+  .shell {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+  .rail {
+    padding-inline: 12px;
+    align-items: center;
+  }
+  .brand {
+    padding: 2px 0;
+  }
+  .brand span,
+  .nav a > span:not(.nav-mark):not(.badge),
+  .engine {
+    display: none;
+  }
+  .nav a {
+    width: 50px;
+    justify-content: center;
+    padding: 0;
+  }
+  .nav .badge {
+    position: absolute;
+    top: -3px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 720px) {
+  .shell {
+    display: block;
+    padding-bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+  .rail {
+    position: fixed;
+    inset: auto 0 0;
+    height: calc(62px + env(safe-area-inset-bottom));
+    padding: 6px 8px env(safe-area-inset-bottom);
+    background: rgb(20 11 46 / 0.86);
+    backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: 0 -1px 0 var(--edge);
+  }
+  .brand,
+  .rail-foot {
+    display: none;
+  }
+  .nav {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .nav a {
+    width: 44px;
+    height: 48px;
+  }
+  .stage {
+    --pad: 16px;
+    padding: 14px 16px 28px;
+  }
+  .stage.flush {
+    height: calc(100dvh - 66px - env(safe-area-inset-bottom));
+  }
+  .topline {
+    top: 12px;
+    right: 14px;
+  }
+  .page-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 50px 0 18px;
+    & .page-title {
+      padding-right: 0;
+    }
+    & h1 {
+      font-size: clamp(30px, 9.6vw, 44px);
+    }
+    & .page-actions {
+      grid-column: 1;
+      justify-content: flex-start;
+    }
+  }
+  .decide span {
+    display: none;
+  }
+  .decide {
+    padding: 0 13px;
+  }
+}

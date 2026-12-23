@@ -158,6 +158,49 @@ async def test_descarga_que_se_corta_se_reanuda_y_se_verifica(tmp_path):
     assert (tmp_path / "blobs" / f"sha256-{digest}").read_bytes() == blob
 
 
+async def test_una_descarga_interrumpida_no_pierde_lo_que_ya_tenia(tmp_path):
+    import hashlib
+
+    blob = bytes(range(256)) * 4096 * 40
+    digest = hashlib.sha256(blob).hexdigest()
+    small = hashlib.sha256(b"{}").hexdigest()
+    manifest = json.dumps({"config": {"digest": f"sha256:{small}", "size": 2}, "layers": [{"digest": f"sha256:{digest}", "size": len(blob)}]})
+    served, slow = 0, True
+
+    async def body(data: bytes):
+        nonlocal served
+        for start in range(0, len(data), 1024**2):
+            if slow and served > 6 * 1024**2:
+                await asyncio.sleep(30)
+            served += len(data[start : start + 1024**2])
+            yield data[start : start + 1024**2]
+
+    def handler(request):
+        if "/manifests/" in request.url.path:
+            return httpx.Response(200, content=manifest.encode())
+        if small in request.url.path:
+            return httpx.Response(206, content=b"{}")
+        first, last = map(int, request.headers["range"].removeprefix("bytes=").split("-"))
+        return httpx.Response(206, content=body(blob[first : last + 1]))
+
+    download = ModelDownload(tmp_path, transport=httpx.MockTransport(handler))
+    job = asyncio.create_task(download.pull("prueba:1b"))
+    while served <= 6 * 1024**2:
+        await asyncio.sleep(0.01)
+    await asyncio.sleep(0.05)
+    job.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    first_round = served
+    assert (kept := download.partial("prueba:1b")) and kept["total"] == len(blob) + 2
+
+    served, slow = 0, False
+    await download.pull("prueba:1b")
+    assert served <= len(blob) - first_round + 1024**2, "se han vuelto a pedir datos que ya estaban"
+    assert (tmp_path / "blobs" / f"sha256-{digest}").read_bytes() == blob
+    assert download.installed("prueba:1b") and download.partial("prueba:1b") is None
+
+
 async def test_una_descarga_corrupta_se_rechaza(tmp_path):
     manifest = json.dumps({"config": {"digest": "sha256:" + "0" * 64, "size": 4}, "layers": []})
     transport = httpx.MockTransport(lambda r: httpx.Response(200, content=manifest.encode() if "/manifests/" in r.url.path else b"malo"))

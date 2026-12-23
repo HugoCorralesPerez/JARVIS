@@ -21,6 +21,7 @@ from ..core.errors import Invalid, Unavailable
 
 REGISTRY = "https://registry.ollama.ai"
 SEGMENT = 32 * 1024**2
+SAVE_EVERY = 4 * 1024**2
 Progress = Callable[[str, int, int], None]  # modelo, bytes hechos, bytes totales
 
 
@@ -29,6 +30,12 @@ def _reference(model: str) -> tuple[str, str]:
     if not name or any(c in name + tag for c in " \\?#") or ".." in model:
         raise Invalid(f"Nombre de modelo no válido: {model}")
     return (name if "/" in name else f"library/{name}"), tag or "latest"
+
+
+def _write(path: Path, content: str) -> None:
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(content)
+    temporary.replace(path)
 
 
 def _sha256(path: Path) -> str:
@@ -59,9 +66,33 @@ class ModelDownload:
         repo, tag = _reference(model)
         return (self._root / "manifests" / "registry.ollama.ai" / repo / tag).is_file()
 
+    def _note(self, model: str) -> Path:
+        repo, tag = _reference(model)
+        return self._root / "partial" / f"{repo.replace('/', '-')}-{tag}.json"
+
+    def partial(self, model: str) -> dict[str, int] | None:
+        """Cuánto hay ya de una descarga que se quedó a medias."""
+        try:
+            note = json.loads(self._note(model).read_text())
+            return {"done": int(note["done"]), "total": int(note["total"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     async def pull(self, model: str, on_progress: Progress | None = None) -> int:
         """Descarga lo que falte y devuelve el tamaño total en bytes."""
         repo, tag = _reference(model)
+        note = self._note(model)
+        note.parent.mkdir(parents=True, exist_ok=True)
+        saved = 0.0
+
+        def progress(done: int, total: int) -> None:
+            nonlocal saved
+            if time.monotonic() - saved > 5:
+                saved = time.monotonic()
+                _write(note, json.dumps({"model": model, "done": done, "total": total}))
+            if on_progress:
+                on_progress(model, done, total)
+
         async with httpx.AsyncClient(
             transport=self._transport, follow_redirects=True, timeout=httpx.Timeout(30, connect=20, pool=None)
         ) as client:
@@ -78,23 +109,15 @@ class ModelDownload:
                 if not (target.is_file() and target.stat().st_size == size):
 
                     def report(got: int, base: int = done) -> None:
-                        if on_progress:
-                            on_progress(model, base + got, total)
+                        progress(base + got, total)
 
-                    await self._blob(
-                        client,
-                        repo,
-                        digest,
-                        size,
-                        target,
-                        report,
-                    )
+                    await self._blob(client, repo, digest, size, target, report)
                 done += size
-                if on_progress:
-                    on_progress(model, done, total)
+                progress(done, total)
             path = self._root / "manifests" / "registry.ollama.ai" / repo / tag
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(raw)
+            note.unlink(missing_ok=True)
             return total
 
     async def _manifest(self, client: httpx.AsyncClient, repo: str, tag: str) -> bytes:
@@ -117,38 +140,50 @@ class ModelDownload:
         self, client: httpx.AsyncClient, repo: str, digest: str, size: int, target: Path, report: Callable[[int], None]
     ) -> None:
         part, state = target.with_name(f"{target.name}.jarvis-part"), target.with_name(f"{target.name}.jarvis-state")
-        finished: set[int] = set()
+        length = {n: min(SEGMENT, size - n * SEGMENT) for n in range((size + SEGMENT - 1) // SEGMENT)}
+        have = dict.fromkeys(length, 0)
         if part.is_file() and part.stat().st_size == size and state.is_file():
-            finished = set(json.loads(state.read_text()))
+            stored = json.loads(state.read_text())
+            # Las primeras versiones guardaban solo la lista de tramos completos.
+            known = dict.fromkeys(stored, SEGMENT) if isinstance(stored, list) else {int(n): got for n, got in stored.items()}
+            have.update({n: min(length[n], got) for n, got in known.items() if n in length})
         else:
             with part.open("wb") as file:
                 file.truncate(size)
-        pending = [n for n in range((size + SEGMENT - 1) // SEGMENT) if n not in finished]
-        got = sum(min(SEGMENT, size - n * SEGMENT) for n in finished)
-        failures = 0
+        pending = [n for n in length if have[n] < length[n]]
+        failures, unsaved = 0, 0
         handle = os.open(part, os.O_WRONLY)
 
+        def save() -> None:
+            nonlocal unsaved
+            unsaved = 0
+            os.fsync(handle)
+            _write(state, json.dumps({n: got for n, got in have.items() if got}))
+
         async def worker() -> None:
-            nonlocal got, failures
+            nonlocal failures, unsaved
             while pending:
                 number = pending.pop(0)
-                position, end = number * SEGMENT, min((number + 1) * SEGMENT, size)
-                while position < end:
+                end = number * SEGMENT + length[number]
+                while have[number] < length[number]:
+                    start = number * SEGMENT + have[number]
                     try:
                         async with client.stream(
-                            "GET", f"{REGISTRY}/v2/{repo}/blobs/sha256:{digest}", headers={"Range": f"bytes={position}-{end - 1}"}
+                            "GET", f"{REGISTRY}/v2/{repo}/blobs/sha256:{digest}", headers={"Range": f"bytes={start}-{end - 1}"}
                         ) as response:
-                            if response.status_code == 200 and position > 0:
+                            if response.status_code == 200 and start > 0:
                                 raise Unavailable("El servidor no permite reanudar la descarga")
                             response.raise_for_status()
                             async for chunk in response.aiter_bytes(256 * 1024):
-                                chunk = chunk[: end - position]
-                                os.pwrite(handle, chunk, position)
-                                position += len(chunk)
-                                got += len(chunk)
+                                chunk = chunk[: length[number] - have[number]]
+                                os.pwrite(handle, chunk, number * SEGMENT + have[number])
+                                have[number] += len(chunk)
+                                unsaved += len(chunk)
                                 failures = 0
-                                report(got)
-                                if position >= end:
+                                if unsaved >= SAVE_EVERY:
+                                    save()
+                                report(sum(have.values()))
+                                if have[number] >= length[number]:
                                     break
                     except httpx.HTTPError as error:
                         failures += 1
@@ -158,8 +193,6 @@ class ModelDownload:
                                 "Vuelve a intentarlo: continuará donde se quedó"
                             ) from None
                         await asyncio.sleep(min(60, self._pause * failures))
-                finished.add(number)
-                state.write_text(json.dumps(sorted(finished)))
 
         try:
             async with asyncio.TaskGroup() as group:
@@ -168,6 +201,7 @@ class ModelDownload:
         except* Unavailable as many:
             raise many.exceptions[0] from None
         finally:
+            save()
             os.close(handle)
         if await asyncio.to_thread(_sha256, part) != digest:
             part.unlink()

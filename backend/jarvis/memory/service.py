@@ -98,6 +98,37 @@ def worth_reading(text: str) -> bool:
     return is_explicit(text) or bool(_SIGNAL.search(text))
 
 
+_EMPTY = frozenset(
+    [
+        "usuario",
+        "usuaria",
+        "prefiere",
+        "quiere",
+        "tiene",
+        "llama",
+        "llamado",
+        "trabaja",
+        "gusta",
+        "gustan",
+        "suele",
+        "sobre",
+        "desde",
+        "hasta",
+        "para",
+        "como",
+        "este",
+        "esta",
+    ]
+)
+
+
+def grounded(content: str, said: str) -> bool:
+    """¿Lo que se quiere recordar está en las palabras del usuario? Compara raíces: «mañanas» y «mañana» cuentan igual."""
+    stems = {w[:5] for w in _normal(content).split() if (len(w) > 3 or w.isdigit()) and w not in _EMPTY}
+    heard = {w[:5] for w in _normal(said).split()}
+    return bool(stems) and len(stems & heard) / len(stems) >= 0.5
+
+
 def _normal(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", strip_accents(text).lower()).strip()
 
@@ -124,9 +155,12 @@ class MemoryService:
         source_id: str | None = None,
         source_excerpt: str = "",
         explicit: bool = True,
+        unverified: bool = False,
         actor: str = "user",
     ) -> dict[str, Any]:
-        """Devuelve {action, reason?, memory?}. Acciones: created, proposed, reinforced, superseded, conflict, rejected."""
+        """`unverified`: no sale de lo que dijo el usuario (puede venir de un documento o una web) y no vale hasta que lo confirme.
+
+        Devuelve {action, reason?, memory?}. Acciones: created, proposed, reinforced, superseded, conflict, rejected."""
         content = re.sub(r"\s+", " ", content).strip()[:600]
         if len(content) < 4:
             raise Invalid("No hay nada que recordar")
@@ -142,7 +176,7 @@ class MemoryService:
             valid_until = None
 
         personal = is_sensitive(content)
-        proposed = personal and not explicit and self._settings.memory.confirm_personal
+        proposed = unverified or (personal and not explicit and self._settings.memory.confirm_personal)
         key = slugify(subject, "", 80)
         vector = await self._embed(content)
         row: Row = {
@@ -163,15 +197,16 @@ class MemoryService:
             "updated_at": now_iso(),
         }
         if proposed:
-            memory_id = self._insert(row, vector, "propuesto: es información personal")
+            why = "No lo has dicho tú" if unverified else "Es información personal"
+            memory_id = self._insert(row, vector, f"propuesto: {why.lower()}")
             self._bus.emit(
                 "memory.proposed",
-                "Hay un recuerdo personal pendiente de tu confirmación",
+                "Hay un recuerdo pendiente de tu confirmación",
                 actor=actor,
                 project_id=project_id,
                 data={"memory_id": memory_id},
             )
-            return {"action": "proposed", "reason": "Es información personal: necesita tu confirmación", "memory": self.get(memory_id)}
+            return {"action": "proposed", "reason": f"{why}: necesita tu confirmación", "memory": self.get(memory_id)}
 
         for old, similarity in self._neighbours(key, content, project_id, vector):
             relation = await self._relation(old, content, key, similarity)

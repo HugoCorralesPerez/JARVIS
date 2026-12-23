@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 import unicodedata
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -54,6 +54,16 @@ def today() -> str:
     return local_now().date().isoformat()
 
 
+_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def human_date(day: str) -> str:
+    """«2026-12-22» → «22 de diciembre». El año solo aparece si la fecha queda lejos."""
+    value = date.fromisoformat(day[:10])
+    text = f"{value.day} de {_MONTHS[value.month - 1]}"
+    return text if abs((value - local_now().date()).days) < 180 else f"{text} de {value.year}"
+
+
 def ago(**kwargs: float) -> str:
     return iso(utcnow() - timedelta(**kwargs))
 
@@ -87,6 +97,16 @@ def clip(text: str, limit: int, marker: str = "\n[… recortado …]\n") -> str:
     head = int(limit * 0.65)
     tail = max(0, limit - head - len(marker))
     return text[:head] + marker + (text[-tail:] if tail else "")
+
+
+def plain(text: str) -> str:
+    """El texto sin las marcas de Markdown, para resúmenes, avisos y recuerdos. Respeta nombres_con_guiones.md."""
+    text = re.sub(r"^\s{0,3}(?:#{1,6}|>)\s+", "", text, flags=re.M)
+    text = re.sub(r"!?\[([^\]\n]+)\]\([^)\s]*\)", r"\1", text)
+    text = re.sub(r"\s*\[\d{1,2}(?:\s*,\s*\d{1,2})*\]", "", text)
+    text = re.sub(r"(\*\*|__|~~)(?=\S)(.+?)(?<=\S)\1", r"\2", text)
+    text = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])", r"\1", text)
+    return re.sub(r"`([^`\n]+)`", r"\1", text)
 
 
 def one_line(text: str, limit: int = 140) -> str:

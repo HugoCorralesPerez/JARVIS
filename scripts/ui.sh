@@ -20,9 +20,9 @@ if [ "$(cat .installed 2>/dev/null || true)" != "$wanted" ]; then
 fi
 
 case "${1:-build}" in
-  build)     npx tsc --noEmit && npx vite build --outDir "$ROOT/frontend/dist" --emptyOutDir ;;
-  typecheck) npx tsc --noEmit ;;
-  test)      npx vitest run ;;
-  e2e)       shift; JARVIS_ROOT="$ROOT" npx playwright test "$@" ;;
+  build)     ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build --outDir "$ROOT/frontend/dist" --emptyOutDir ;;
+  typecheck) ./node_modules/.bin/tsc --noEmit ;;
+  test)      ./node_modules/.bin/vitest run ;;
+  e2e)       shift; JARVIS_ROOT="$ROOT" ./node_modules/.bin/playwright test "$@" ;;
   *)         echo "Uso: scripts/ui.sh build | typecheck | test | e2e" >&2; exit 2 ;;
 esac

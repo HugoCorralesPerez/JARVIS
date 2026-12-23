@@ -12,7 +12,7 @@ from ..core.config import Config
 from ..core.db import Database, Row
 from ..core.errors import Conflict, Invalid, NotFound
 from ..core.events import EventBus
-from ..core.util import dumps, loads, local_now, new_id, now_iso, slugify, today
+from ..core.util import dumps, human_date, loads, local_now, new_id, now_iso, slugify, today
 from ..llm.base import Message
 from ..llm.gateway import INTERACTIVE, ModelGateway
 from .schedule import plan as schedule_plan
@@ -460,15 +460,17 @@ class ProjectService:
         ready = [t for t in live if not t["waiting_for"] and t["status"] in ("todo", "backlog")]
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         problems = []
-        problems += [f"Vencida desde {t['due_date']}: {t['title']}" for t in live if t["overdue"]]
+        problems += [f"Vencida desde el {human_date(t['due_date'])}: {t['title']}" for t in live if t["overdue"]]
         problems += [f"Bloqueada: {t['title']}" for t in live if t["status"] == "blocked"]
         problems += [
-            f"Vence pronto ({t['due_date']}) y aún espera a: {', '.join(t['waiting_for'])}: {t['title']}"
+            f"«{t['title']}» vence el {human_date(t['due_date'])} y aún espera a: {', '.join(t['waiting_for'])}"
             for t in live
             if t["due_date"] and today() <= t["due_date"] <= soon and t["waiting_for"]
         ]
         if timeline["late"]:
-            problems.append(f"Al ritmo estimado terminaría el {timeline['end']}, después de la fecha límite ({timeline['due_date']})")
+            problems.append(
+                f"Al ritmo estimado terminaría el {human_date(timeline['end'])}, después de la entrega ({human_date(timeline['due_date'])})"
+            )
         return {
             "summary": self.summary(project_id),
             "problems": problems,

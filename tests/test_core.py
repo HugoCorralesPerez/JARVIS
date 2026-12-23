@@ -7,7 +7,7 @@ import pytest
 from jarvis.core.db import Database
 from jarvis.core.errors import Invalid
 from jarvis.core.redact import find_secrets, is_sensitive, redact, redact_data
-from jarvis.core.util import clip, new_id, now_iso, parse_iso, slugify
+from jarvis.core.util import clip, new_id, now_iso, one_line, parse_iso, plain, slugify
 
 
 def test_transaccion_se_deshace_entera_si_algo_falla(jarvis):
@@ -123,3 +123,15 @@ def test_utilidades():
 def test_sqlite_tiene_borrado_seguro(jarvis):
     assert jarvis.db.value("PRAGMA secure_delete") == 1
     assert sqlite3.sqlite_version_info >= (3, 44)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("El informe está en **informe.md** y la suma es *5050* [1].", "El informe está en informe.md y la suma es 5050."),
+        ("## Conclusión\n\nUsa `plan_de_ventas.md` y [la guía](https://ejemplo.es/a)", "Conclusión Usa plan_de_ventas.md y la guía"),
+        ("2 * 3 * 4 = 24 y a**b", "2 * 3 * 4 = 24 y a**b"),
+    ],
+)
+def test_los_resumenes_no_llevan_marcas_de_markdown(text, expected):
+    assert one_line(plain(text)) == expected

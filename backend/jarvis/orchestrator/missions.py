@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..agents.control import Limits, RunControl, Usage
 from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFound, RunCancelled, RunPaused, Unavailable
-from ..core.util import clip, dumps, loads, new_id, now_iso, one_line
+from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, plain
 from ..llm.base import Message
 from ..tools.approvals import fingerprint
 from ..tools.registry import SourceRegistry
@@ -1016,7 +1016,7 @@ class MissionService:
                     "agent_id": run["agent_id"],
                     "project_id": run["project_id"],
                     "status": status,
-                    "result": one_line(run["result"], 400),
+                    "result": one_line(plain(run["result"] or ""), 400),
                 }
             },
         )
@@ -1042,7 +1042,7 @@ class MissionService:
     async def _remember(self, run: dict[str, Any]) -> None:
         try:
             await self._s.memory.record_episode(
-                f"Misión completada: {one_line(run['goal'], 220)}. Resultado: {one_line(run['result'], 240)}",
+                f"Misión completada: {one_line(run['goal'], 220)}. Resultado: {one_line(plain(run['result'] or ''), 240)}",
                 source_type="run",
                 source_id=run["id"],
                 project_id=run["project_id"],

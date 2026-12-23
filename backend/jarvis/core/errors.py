@@ -99,7 +99,8 @@ def explain(errors: Sequence[Mapping[str, Any]], names: Mapping[str, str] | None
     for error in errors:
         path = ".".join(str(part) for part in error["loc"] if part != "body")
         template = _VALIDATION.get(error["type"])
-        reason = template.format(**error.get("ctx", {})) if template else str(error["msg"]).removeprefix("Value error, ")
+        values = {k: str(v).replace(" or ", " o ") for k, v in error.get("ctx", {}).items()}
+        reason = template.format(**values) if template else str(error["msg"]).removeprefix("Value error, ")
         label = (names or {}).get(path, path)
         found.append({"field": path, "message": f"«{label}» {reason}" if template and label else reason})
     return found
