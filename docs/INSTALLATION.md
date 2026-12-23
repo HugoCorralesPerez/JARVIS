@@ -9,7 +9,7 @@
 | Disco | 15 GB libres |
 | Programas | Herramientas de Apple (`xcode-select --install`) y [Node.js](https://nodejs.org) 22 o posterior para construir la interfaz |
 | Para la voz | `brew install ffmpeg` |
-| Navegador | Safari o Google Chrome. Las pruebas de interfaz usan Chrome |
+| Navegador | Safari o Google Chrome. La interfaz se prueba en los dos ([cómo](TESTING.md)) |
 
 Todo lo demás se instala **dentro de la carpeta del proyecto**: Python, librerías, el motor de modelos y los modelos. No hace falta contraseña de administrador.
 
@@ -124,7 +124,7 @@ Después borra la carpeta. No queda nada en otro sitio.
 | La descarga va muy lenta | Acércate al router o usa la red de 5 GHz. Lo descargado no se pierde |
 | «El puerto 8420 lo usa otro programa» | Cambia `JARVIS_PORT` en `.env` |
 | Todo va lento o el Mac se atasca | Settings → Modelos: usa el modelo pequeño también para los agentes que tengan el grande, o baja el contexto |
-| Dejé un trabajo en marcha y al volver estaba a medias | El Mac se durmió: tenía la tapa cerrada, o poca batería y sin enchufar. Sigue solo al despertar |
+| Dejé un trabajo en marcha y al volver estaba a medias | El Mac se durmió: tenía la tapa cerrada, o poca batería y sin enchufar. Sigue al despertar; si la ves en pausa, pulsa Reanudar |
 | Escribe mucho más despacio que otros días | Mira la batería. Cuando está casi agotada, macOS frena el chip y el modelo va a un tercio de su velocidad. Enchufa el Mac |
 | La primera respuesta tarda más | El modelo se está cargando. Se queda en memoria 10 minutos (configurable) |
 | «La sesión no es válida» | Recarga la página |
