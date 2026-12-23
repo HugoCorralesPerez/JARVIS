@@ -54,6 +54,7 @@ Primera versión completa.
 - Una edición que rompía un programa o una página que funcionaba se guardaba con un aviso, y al modelo le costaba salir del enredo. Ahora no se guarda y se le dice por qué.
 - Un programa o su informe podían decir que usaban FastAPI o React sin usarlos, solo porque la investigación los recomendaba. Ahora se compara con el código.
 - El freno de repeticiones impedía al Programador volver a pasar sus pruebas tras corregir el código. Ahora solo cuenta lo que se repite sin haber cambiado nada.
+- El auditor exigía bibliotecas que aquí no se pueden instalar, como FastAPI. Ahora sabe cuáles hay, y lo imposible se quita de su dictamen salvo que lo pidas tú.
 - «Dentro de 23 horas» es ahora «mañana»: pasado medio día, las fechas siguen el calendario.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.

@@ -34,6 +34,8 @@ from .plan import (
     MissionTask,
     Recovery,
     as_document,
+    attainable,
+    code_of,
     expected_files,
     plan_shape,
     recovery_shape,
@@ -53,6 +55,7 @@ PATIENT = ("queued", "awaiting_plan", "waiting_approval")  # no estaban trabajan
 FINAL = ("completed", "failed", "cancelled")
 JSON_FIELDS: dict[str, Any] = {"options": {}, "plan": None, "budget": {}, "usage": {}, "audit": None}
 RETRY_WAITS = (3, 10, 30)
+NO_STEPS = "Agotó sus pasos antes de terminar"
 RUNNERS = frozenset({"tests_run", "script_run", "code_run", "shell_run"})  # con lo que se demuestra que un programa funciona
 
 # Si el planificador falla, se elige agente por el vocabulario del encargo.
@@ -729,7 +732,7 @@ class MissionService:
                         settle=partial(self._unsaved, ctx.workspace, task, tools),
                     )
                     output, calls = result.text, result.calls
-                    problem = "Agotó sus pasos antes de terminar" if result.forced else ""
+                    problem = NO_STEPS if result.forced else ""
                 except (RunPaused, RunCancelled, BudgetExceeded):
                     raise
                 except Unavailable as error:
@@ -876,7 +879,13 @@ class MissionService:
                     f"No has creado {name}. Créalo ahora{f' con {tool}' if (tool := writes(name, tools)) else ''} y pon dentro el contenido completo"
                     for name in absent
                 ]
-                + [f"Resuelve esto: {c['name']} ({c['detail']})" for c in failed if c["name"].removeprefix("Existe ") not in absent]
+                + [
+                    "Te quedaste sin pasos: acaba lo que falta, empezando por lo más importante"
+                    if c["detail"] == NO_STEPS
+                    else f"Resuelve esto: {c['name']} ({c['detail']})"
+                    for c in failed
+                    if c["name"].removeprefix("Existe ") not in absent
+                ]
             ),
         )
         reviewed = False
@@ -888,7 +897,7 @@ class MissionService:
                 Message(
                     "user",
                     f"ENCARGO\n{task['title']}\n{clip(task['instructions'], 2500)}\n\nRESULTADO ESPERADO\n{task['deliverable']}\n\n"
-                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}\n"
+                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}{prompts.OFFLINE if programs else ''}\n"
                     f"HERRAMIENTAS USADAS (cómo ha quedado cada cosa)\n{prompts.log(calls)}"
                     f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{prompts.excerpt(output, 6000)}"
                     + (f"\n\nARCHIVOS ENTREGADOS\n{files}" if files else ""),
@@ -899,6 +908,8 @@ class MissionService:
                     self._s.models.structured("auditor", messages, Audit, run_id=run["id"], on_completion=control.charge)
                 )
                 reviewed = True
+                if programs:
+                    opinion = attainable(opinion, run["goal"], code_of(workspace.files()))
                 audit = Audit(
                     points=opinion.points,
                     approved=opinion.approved and not failed,

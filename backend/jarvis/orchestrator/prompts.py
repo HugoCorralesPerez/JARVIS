@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from ..core.util import clip
+from ..tools.sandbox import KIT
 
 PLANNER = """Eres JARVIS y coordinas un equipo de agentes que trabaja en el ordenador del usuario. Divide el objetivo en tareas y asigna cada una al agente adecuado.
 
@@ -38,6 +39,10 @@ Escribe en español."""
 BARE = """- Fuentes consultadas: ninguna, porque no hay ninguna a su alcance. El programa ya lo avisa en el documento y en la entrega.
   No pidas fuentes, citas, contradicciones entre fuentes ni cifras más concretas: tendría que inventárselas.
   Comprueba que esté lo demás que se pidió, que no se contradiga y que las cuentas salgan.
+"""
+
+OFFLINE = f"""- Bibliotecas a su alcance: {KIT}. No se puede instalar ninguna otra.
+  No pidas usar ni instalar otra, aunque la investigación la recomiende: un prototipo enseña la idea con lo que hay.
 """
 
 FINAL_AUDIT = """

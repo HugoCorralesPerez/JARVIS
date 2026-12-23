@@ -10,7 +10,7 @@ from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
 from jarvis.core.settings import PartialProfile
 from jarvis.llm.base import Completion, Message, ToolCall
-from jarvis.orchestrator.plan import _unused, as_document
+from jarvis.orchestrator.plan import Audit, _unused, as_document, attainable
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -278,6 +278,23 @@ async def test_un_programa_no_puede_decir_que_usa_lo_que_no_usa(jarvis, model):
     assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["attempts"] == 2, run["error"]
     order = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
     assert "app.py dice que el programa usa FastAPI" in order and "Corrige esa frase, no el programa" in order
+    assert any("Bibliotecas a su alcance" in r.messages[-1].content for r in model.requests if r.schema and AUDIT_FIELD in r.schema["properties"])
+
+
+def test_el_auditor_no_puede_exigir_lo_que_no_se_puede_instalar():
+    """Pedía reescribir el prototipo con FastAPI, que era lo recomendado, y el Programador se perdía intentando instalarlo."""
+    opinion = Audit(
+        approved=False,
+        points=[{"asked": "Crear y listar tareas", "found": "Sí", "met": True}, {"asked": "Tecnología recomendada", "found": "No usa FastAPI", "met": False}],
+        issues=["3 de 16 pruebas fallan", "No se ha utilizado FastAPI"],
+        corrections="1. Reescribe app.py con FastAPI. 2. Corrige las 3 pruebas que fallan.",
+    )
+    seen = attainable(opinion, "Haz un prototipo", "import sqlite3")
+    assert [p.met for p in seen.points] == [True] and seen.issues == ["3 de 16 pruebas fallan"] and not seen.approved
+    assert seen.corrections == "2. Corrige las 3 pruebas que fallan."
+    for goal, code in (("Haz una API con FastAPI", "import sqlite3"), ("Haz un prototipo", "import fastapi")):
+        kept = attainable(opinion, goal, code)
+        assert kept.points == opinion.points and kept.issues == opinion.issues, "si lo pediste tú o ya se usa, falta de verdad"
 
 
 @pytest.mark.parametrize(

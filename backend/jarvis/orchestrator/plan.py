@@ -314,7 +314,7 @@ HEDGED = re.compile(
 )
 
 
-def _code(files: Iterable[Path]) -> str:
+def code_of(files: Iterable[Path]) -> str:
     """Lo que hacen los programas, sin lo que cuentan de sí mismos en descripciones y comentarios."""
     parts = []
     for file in files:
@@ -349,6 +349,25 @@ def _unused(text: str, code: str, *, own: bool = False) -> list[str]:
         if not HEDGED.search(line) and (own or PROGRAM.search(line)):
             names += re.findall(f"(?i){_LIBRARY}", line) if own else USES.findall(line)
     return [name for name in dict.fromkeys(names) if not re.search(LIBRARIES[name.lower()], code, re.I)]
+
+
+def attainable(opinion: Audit, goal: str, code: str) -> Audit:
+    """El dictamen sin lo que no se puede hacer: usar una biblioteca que aquí no se puede instalar y que el objetivo no nombra.
+
+    La investigación recomendaba FastAPI, el auditor exigía reescribir el prototipo con ella y el Programador se perdía intentándolo.
+    """
+
+    def beyond(text: str) -> bool:
+        names = {name.lower() for name in re.findall(f"(?i){_LIBRARY}", text)}
+        return any(not re.search(rf"\b{re.escape(name)}\b", goal, re.I) and not re.search(LIBRARIES[name], code, re.I) for name in names)
+
+    orders = re.split(r"\n+|(?<=\D[.;])\s+", opinion.corrections)
+    return Audit(
+        points=[p for p in opinion.points if p.met or not beyond(f"{p.asked} {p.found}")],
+        issues=[issue for issue in opinion.issues if not beyond(issue)],
+        corrections="\n".join(o.strip() for o in orders if o.strip() and not beyond(o)),
+        approved=opinion.approved,
+    )
 
 
 def verify(
@@ -404,7 +423,7 @@ def verify(
             else "los ha generado un programa al azar y se presentan como reales: di que son simulados o quítalos"
         )
         check("Dice que los datos son simulados", not said, said, sure=False)
-    if code := _code(files):
+    if code := code_of(files):
         told = {"La respuesta": _unused(output, code)}
         for path in [f for f in files if f.name in produced and f.suffix in (".py", ".md")]:
             text = path.read_text(encoding="utf-8", errors="replace")[:200_000]
