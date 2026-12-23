@@ -47,6 +47,14 @@ export const test = base.extend<{ quiet: RegExp[]; watch: void }, Options & { ja
     async ({ page, quiet }, use) => {
       const problems: string[] = []
       page.on('pageerror', (e) => problems.push(e.message))
+      // Las pruebas no suenan. Chrome se abre ya sin sonido; el motor de Safari no tiene esa opción.
+      await page.addInitScript(() => {
+        const play = HTMLMediaElement.prototype.play
+        HTMLMediaElement.prototype.play = function () {
+          this.muted = true
+          return play.call(this)
+        }
+      })
       page.on('console', (m) => m.type() === 'error' && !quiet.some((q) => q.test(m.text())) && problems.push(m.text()))
       await use()
       expect(problems, 'errores en la consola del navegador').toEqual([])

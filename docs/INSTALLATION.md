@@ -66,7 +66,7 @@ Si ya usas Ollama, no se tocan: el de JARVIS usa otro puerto y su propia carpeta
 
 ### Voces mejores
 
-La lectura usa las voces de macOS. En Ajustes del Sistema → Accesibilidad → Contenido leído → Voz del sistema puedes descargar gratis «Mónica (mejorada)» o «Premium». Aparecerán en Settings → Voz.
+La lectura usa las voces de macOS. En Ajustes del Sistema → Accesibilidad → Contenido leído → Voz del sistema puedes descargar gratis «Mónica (mejorada)» o «Premium». Aparecerán en Settings → Voz. Ahí mismo puedes pedir que JARVIS conteste hablando a lo que le dictes.
 
 ### Arrancar al iniciar sesión
 

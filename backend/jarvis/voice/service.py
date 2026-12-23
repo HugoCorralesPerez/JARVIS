@@ -238,7 +238,7 @@ class VoiceService:
     async def speak(
         self, text: str, *, voice: str | None = None, rate: int | None = None, conversation_id: str | None = None
     ) -> tuple[str, bytes]:
-        """Devuelve (identificador, WAV). El navegador lo reproduce y puede cortarlo cuando quieras."""
+        """Devuelve (identificador, WAV), vacío si lo cortas antes de que esté listo. El sonido lo pone el navegador."""
         spoken = clip(speakable(text), 6000, " … ")
         if not spoken:
             raise Invalid("No hay nada que leer")
@@ -277,7 +277,9 @@ class VoiceService:
                 process.kill()
                 raise Unavailable("La voz tardó demasiado") from None
             finally:
-                self._speaking.pop(speech_id, None)
+                wanted = self._speaking.pop(speech_id, None)
+            if not wanted:
+                return speech_id, b""
             if process.returncode or not target.exists():
                 raise Unavailable(f"macOS no pudo generar la voz: {stderr.decode(errors='replace')[:200]}")
             audio = target.read_bytes()
@@ -296,9 +298,12 @@ class VoiceService:
 
     def interrupt(self) -> int:
         """Corta la generación de voz en curso (la reproducción la detiene la interfaz al instante)."""
-        for process in self._speaking.values():
-            process.kill()
-        return len(self._speaking)
+        stopped = list(self._speaking.values())
+        self._speaking.clear()
+        for process in stopped:
+            if process.returncode is None:
+                process.kill()
+        return len(stopped)
 
     # ── Historial ────────────────────────────────────────────────────
     def _record(

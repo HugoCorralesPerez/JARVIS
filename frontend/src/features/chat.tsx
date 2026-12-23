@@ -31,16 +31,25 @@ import { ago, dateTime, daysBetween, decimal, isoDay, plural, short, toDate } fr
 import { ACTIVITY, RUN_STATUS, STEP_STATUS, undone } from '../lib/labels'
 import { attempt, useLive } from '../lib/store'
 import type { Approval, ChatMessage, Conversation, ConversationDetail, Doc, Project, RunDetail, Source, Tool } from '../lib/types'
-import { speak, stopSpeaking, useRecorder, useSpeaking } from '../lib/voice'
+import { allowSound, speak, stopSpeaking, useRecorder, useSpeaking } from '../lib/voice'
 import { AgentFace, Bones, Button, confirm, copy, cx, Draft, IconButton, Item, Layer, Load, Note, Popover, SearchBox, Select, Status, Switch, useActivity, useDebounced } from '../ui'
 import { Markdown } from '../ui/markdown'
 import { useStick } from './home'
+
+/** La respuesta que hay que leer en voz alta: la de lo último que se ha dictado en esta ventana. */
+let aloud: string | null = null
 
 export function Chat() {
   const { id } = useParams()
   const [listing, setListing] = useState(false)
   useEffect(() => setListing(false), [id])
-  useEffect(() => stopSpeaking, [id])
+  useEffect(
+    () => () => {
+      stopSpeaking()
+      if (id) aloud = null
+    },
+    [id],
+  )
   return (
     <div className="stage flush chat">
       <aside className={cx('threads', listing && 'open')}>
@@ -167,6 +176,7 @@ async function deliver(conversation: string, { text, files, documents, voice }: 
     ids = [...ids, ...result.documents.map((d) => d.id)]
   }
   const sent = await attempt(api.post<{ user: ChatMessage; assistant: ChatMessage }>(`/conversations/${conversation}/messages`, { text, documents: ids, voice }))
+  if (sent && voice) aloud = sent.assistant.id
   if (sent)
     client.setQueryData<ConversationDetail>([`/conversations/${conversation}`], (old) =>
       old ? { ...old, items: [...old.items.filter((m) => m.id !== sent.user.id && m.id !== sent.assistant.id), sent.user, sent.assistant] } : old,
@@ -198,6 +208,7 @@ function Composer({ onSend, onStop, busy, placeholder, children, conversation }:
     if ((!text.trim() && !files.length && !documents.length) || sending || busy) return
     setSending(true)
     const message = { text: text.trim(), files, documents, voice: spoken.current }
+    if (message.voice && settings?.voice.speak_replies) allowSound()
     // Se vacía al momento, pero si algo falla el texto vuelve: nunca se pierde lo escrito.
     setText('')
     const ok = await onSend(message)
@@ -251,7 +262,10 @@ function Composer({ onSend, onStop, busy, placeholder, children, conversation }:
             value={text}
             placeholder={placeholder}
             aria-label="Mensaje"
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              if (!e.target.value.trim()) spoken.current = false
+            }}
             onPaste={(e) => e.clipboardData.files.length && setFiles((f) => [...f, ...e.clipboardData.files])}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -410,15 +424,11 @@ function Thread({ id, onList }: { id: string; onList: () => void }) {
   const { ref, onScroll, pin } = useStick<HTMLDivElement>(`${detail.data?.items.length}:${draft?.length}:${last?.status}:${waiting.length}`)
   const busy = last?.status === 'streaming'
 
-  // «Leer las respuestas en voz alta»: solo la respuesta que acaba de llegar, no las de ayer.
-  const wasBusy = useRef<string | null>(null)
   useEffect(() => {
-    if (busy) wasBusy.current = last!.id
-    else if (last && wasBusy.current === last.id) {
-      wasBusy.current = null
-      if (settings?.voice.speak_replies && last.status === 'complete') void speak(last.id, last.content, { conversation_id: id })
-    }
-  }, [busy, last, settings, id])
+    if (!last || last.id !== aloud || last.status === 'streaming') return
+    aloud = null
+    if (settings?.voice.speak_replies && last.status === 'complete') void speak(last.id, last.content, { conversation_id: id })
+  }, [last, settings, id])
 
   if (!detail.data)
     return (

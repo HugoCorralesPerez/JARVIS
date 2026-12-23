@@ -37,6 +37,7 @@ Primera versión completa.
 - La velocidad del modelo salía inflada cuando la respuesta era solo una herramienta.
 - Activar un flujo justo después de editarlo podía decir que estaba incompleto.
 - La portada tardaba a veces un segundo de más en mostrar sus datos la primera vez.
+- «Leer las respuestas en voz alta» leía también las de lo escrito. Ahora solo contesta hablando a lo que dictas, y Safari también la deja sonar. Cortarla antes de que empiece ya no muestra un error.
 - En Safari, las métricas se salían de la pantalla en ventanas estrechas.
 - Las páginas web llegaban con sus menús delante y gastaban la memoria del modelo. Ahora se quitan. Si una fuente está saturada, se espera y se reintenta una vez.
 

@@ -37,6 +37,8 @@ async def transcribe(s: S, request: Request, conversation_id: str | None = None)
 @router.post("/speak")
 async def speak(s: S, body: Speech) -> Response:
     speech_id, audio = await s.voice.speak(body.text, voice=body.voice, rate=body.rate, conversation_id=body.conversation_id)
+    if not audio:
+        return Response(status_code=204)
     return Response(audio, media_type="audio/wav", headers={"X-Speech-Id": speech_id, "Cache-Control": "no-store"})
 
 

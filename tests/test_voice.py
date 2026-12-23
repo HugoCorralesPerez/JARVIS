@@ -1,5 +1,6 @@
 """Voz: consentimiento obligatorio, habla real con las voces de macOS y transcripción si el modelo está instalado."""
 
+import asyncio
 import io
 import subprocess
 import wave
@@ -38,6 +39,15 @@ async def test_texto_que_parece_una_orden_se_lee_como_texto(jarvis, tmp_path):
     assert not target.exists()
     with pytest.raises(Invalid):
         await jarvis.voice.speak("| solo | una | tabla |")
+
+
+async def test_cortar_la_lectura_mientras_se_prepara_no_es_un_fallo(jarvis):
+    long = asyncio.create_task(jarvis.voice.speak("Una frase cualquiera, bastante larga, para que tarde en prepararse. " * 60))
+    while not jarvis.voice.interrupt():
+        await asyncio.sleep(0.005)
+        assert not long.done(), "ha terminado antes de poder cortarla"
+    _, audio = await asyncio.wait_for(long, 5)
+    assert audio == b"" and jarvis.voice.history() == [] and jarvis.voice.interrupt() == 0
 
 
 async def test_audio_ilegible_o_vacio(jarvis):

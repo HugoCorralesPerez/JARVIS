@@ -6,16 +6,37 @@ import { attempt, toast } from './store'
 
 /* ── Hablar ────────────────────────────────────────────────────────── */
 export const useSpeaking = create<{ id: string | null; loading: boolean }>(() => ({ id: null, loading: false }))
-let audio: HTMLAudioElement | null = null
+/** Un solo reproductor para todo: Safari solo deja sonar por su cuenta al que ya ha sonado con una pulsación tuya. */
+let player: HTMLAudioElement | null = null
+let playing = ''
+let silence = ''
 let turn = 0
+
+/** Una décima de segundo sin sonido, en WAV: 44 bytes de cabecera y 800 muestras. */
+function quiet() {
+  const bytes = new Uint8Array(844).fill(128)
+  const header = [0x46464952, 836, 0x45564157, 0x20746d66, 16, 0x10001, 8000, 8000, 0x80001, 0x61746164, 800]
+  new Uint32Array(bytes.buffer, 0, header.length).set(header)
+  return URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
+}
+
+/** Hay que llamarla dentro de una pulsación: así la voz podrá sonar después, cuando llegue la respuesta. */
+export function allowSound() {
+  player ??= new Audio()
+  player.onended = player.onerror = null
+  player.src = silence ||= quiet()
+  void player.play().catch(() => undefined)
+}
 
 export function stopSpeaking() {
   turn++
   const active = useSpeaking.getState().id !== null
-  if (audio) {
-    audio.pause()
-    URL.revokeObjectURL(audio.src)
-    audio = null
+  if (playing) {
+    player!.pause()
+    player!.removeAttribute('src')
+    player!.load()
+    URL.revokeObjectURL(playing)
+    playing = ''
   }
   useSpeaking.setState({ id: null, loading: false })
   // También corta en el servidor lo que todavía se estuviera sintetizando.
@@ -24,17 +45,22 @@ export function stopSpeaking() {
 
 export async function speak(id: string, text: string, options: { voice?: string; rate?: number; conversation_id?: string } = {}) {
   stopSpeaking()
+  allowSound()
   const mine = turn
   useSpeaking.setState({ id, loading: true })
   const response = await attempt(api.raw('/voice/speak', { text, ...options }))
   if (mine !== turn) return
-  if (!response) return stopSpeaking()
+  if (!response || response.status === 204) return stopSpeaking()
   const url = URL.createObjectURL(await response.blob())
   if (mine !== turn) return URL.revokeObjectURL(url)
-  audio = new Audio(url)
-  audio.onended = audio.onerror = () => mine === turn && stopSpeaking()
+  playing = player!.src = url
+  player!.onended = player!.onerror = () => mine === turn && stopSpeaking()
   useSpeaking.setState({ id, loading: false })
-  await audio.play().catch(() => stopSpeaking())
+  await player!.play().catch((error: unknown) => {
+    if (mine !== turn) return
+    stopSpeaking()
+    if ((error as DOMException).name === 'NotAllowedError') toast('El navegador no ha dejado sonar la voz', 'info', { detail: 'Pulsa «Leer en voz alta» debajo de la respuesta.' })
+  })
 }
 
 /* ── Escuchar ──────────────────────────────────────────────────────── */
@@ -60,6 +86,7 @@ export function useRecorder(onText: (text: string) => void, conversation?: strin
     const chunks: Blob[] = []
     const media = new MediaRecorder(stream)
     const context = new AudioContext()
+    void context.resume()
     const meter = context.createAnalyser()
     meter.fftSize = 512
     context.createMediaStreamSource(stream).connect(meter)

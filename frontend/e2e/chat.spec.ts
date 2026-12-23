@@ -105,12 +105,55 @@ test('leer en voz alta usa la voz del Mac', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Parar de leer' })).toHaveCount(0)
 })
 
+test('lo que dictas se contesta en voz alta; lo que escribes, no', async ({ page }) => {
+  // La norma de Safari, que los navegadores de prueba no aplican: solo suena un reproductor que ya haya sonado con una pulsación.
+  await page.addInitScript(() => {
+    const allowed = new WeakSet<HTMLMediaElement>()
+    const play = HTMLMediaElement.prototype.play
+    let pressed = false
+    const press = () => {
+      pressed = true
+      setTimeout(() => (pressed = false))
+    }
+    addEventListener('click', press, true)
+    addEventListener('keydown', press, true)
+    HTMLMediaElement.prototype.play = function () {
+      if (pressed) allowed.add(this)
+      return allowed.has(this) ? play.call(this) : Promise.reject(new DOMException('Hace falta una pulsación', 'NotAllowedError'))
+    }
+    MediaDevices.prototype.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
+  })
+  const read: string[] = []
+  page.on('request', (r) => void (r.url().endsWith('/api/voice/speak') && read.push(r.postDataJSON().text)))
+  await page.route('**/api/voice/transcribe*', (r) => r.fulfill({ json: { text: '¿Qué proyectos tengo en marcha?' } }))
+  await page.goto('/chat')
+  await page.request.patch('/api/settings/voice', { data: { microphone: true, speak_replies: true }, headers: { origin: new URL(page.url()).origin } })
+  await page.reload()
+  await page.getByRole('button', { name: 'Dictar' }).click()
+  await expect(page.getByText('Grabando')).toBeVisible()
+  await page.getByRole('button', { name: 'Terminar y transcribir' }).click()
+  await expect(page.getByRole('textbox', { name: 'Mensaje' })).toHaveValue('¿Qué proyectos tengo en marcha?')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  await page.getByRole('button', { name: 'Parar de leer' }).click({ timeout: 20_000 })
+  expect(read).toHaveLength(1)
+  await page.getByRole('textbox', { name: 'Mensaje' }).fill('Gracias')
+  await page.getByRole('button', { name: 'Enviar' }).click()
+  const id = page.url().split('/').at(-1)
+  await expect.poll(async () => (await data(page, `/conversations/${id}`)).items.map((m: any) => m.status).join(), { timeout: 20_000 }).toBe('complete,complete,complete,complete')
+  await page.waitForTimeout(600)
+  expect(read).toHaveLength(1)
+  // Si aun así el navegador no la deja sonar, se dice.
+  await page.evaluate(() => (HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('No', 'NotAllowedError'))))
+  await page.getByRole('button', { name: 'Leer en voz alta' }).last().click()
+  await expect(page.locator('.toast', { hasText: 'El navegador no ha dejado sonar la voz' })).toBeVisible()
+  await page.request.patch('/api/settings/voice', { data: { microphone: false, speak_replies: false }, headers: { origin: new URL(page.url()).origin } })
+})
+
 test('el micrófono no se abre sin tu consentimiento', async ({ page }) => {
   await page.goto('/chat')
   await page.evaluate(() => {
-    const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
     ;(window as any).asked = 0
-    navigator.mediaDevices.getUserMedia = (c) => ((window as any).asked++, original(c))
+    MediaDevices.prototype.getUserMedia = () => ((window as any).asked++, Promise.reject(new Error('No debería pedirse')))
   })
   await page.getByRole('button', { name: 'Dictar' }).click()
   await expect(dialog(page)).toBeVisible()
