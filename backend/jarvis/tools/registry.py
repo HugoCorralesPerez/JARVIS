@@ -32,7 +32,7 @@ LEVEL_NAMES = {
 MADE_UP = "OJO, DATOS SIMULADOS: este programa los genera al azar. No son medidas ni datos del usuario. Si los usas, di que son simulados."
 
 _CODE = re.compile(r"(```.*?(?:```|$)|`[^`\n]*`)", re.S)
-_CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
+_CITE = re.compile(r"(?:[ \t]+|(?<![\w\])]))\[(n|\d{1,2}(?:\s*,\s*\d{1,2})*)\](?!\()")
 _LISTED = re.compile(r"(?:^[ \t]*(?:[-*][ \t]+)?\[\d{1,2}\](?!\()[^\n]*(?:\n+|\Z)){2,}\Z", re.M)
 _LIST_TITLE = re.compile(
     r"(?:\n+-{3,}[ \t]*)?\n+(?:#{1,6}[ \t]+|\*\*)(?:\d+[.)]?[ \t]+)?(?:referencias|fuentes|bibliograf[ií]a|citas|notas)\b[^\n]*\s*\Z", re.I
@@ -42,8 +42,8 @@ _LIST_TITLE = re.compile(
 def without_phantoms(text: str, known: set[int]) -> str:
     """Quita las citas a fuentes que no existen y, si cierra el texto, su lista: un modelo pequeño a veces las numera por costumbre."""
 
-    def keep(match: re.Match[str]) -> str:
-        return match[0] if known.issuperset(int(n) for n in match[1].split(",")) else ""
+    def keep(match: re.Match[str]) -> str:  # «[n]» es como se le explica que cite: también lo copia
+        return match[0] if match[1] != "n" and known.issuperset(int(n) for n in match[1].split(",")) else ""
 
     def real(match: re.Match[str]) -> str:
         return "".join(line for line in match[0].splitlines(keepends=True) if (n := re.search(r"\[(\d+)\]", line)) and int(n[1]) in known)
@@ -104,10 +104,12 @@ def unsourced(services: Services, agent_id: str, run_id: str | None, sources: So
         return False
     if task_id and services.db.value("SELECT depends_on FROM run_tasks WHERE id = ?", (task_id,)) not in (None, "[]"):
         return False  # trabaja con lo que le han pasado otros
-    read = """SELECT 1 FROM tool_calls c WHERE c.run_id = ? AND c.agent_id = ? AND c.tool = 'files_read' AND c.status = 'ok'
-      AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = c.run_id AND a.agent_id = c.agent_id
-                      AND a.path LIKE '%/' || json_extract(c.args, '$.path'))"""  # releer lo que ha escrito no es consultar
-    return services.db.one(read, (run_id, agent_id)) is None
+    # Leer lo que ha escrito él, u otro del equipo, no es consultar una fuente.
+    read = """SELECT 1 FROM tool_calls c WHERE c.run_id = ? AND c.agent_id = ? AND (? IS NULL OR c.task_id = ?)
+      AND c.tool = 'files_read' AND c.status = 'ok'
+      AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = c.run_id AND a.created_at <= c.created_at
+                      AND a.path LIKE '%/' || json_extract(c.args, '$.path'))"""
+    return services.db.one(read, (run_id, agent_id, task_id, task_id)) is None
 
 
 @dataclass

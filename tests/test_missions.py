@@ -75,19 +75,20 @@ async def test_el_auditor_ve_como_ha_quedado_el_trabajo_y_no_los_fallos_ya_corre
 
 async def test_una_investigacion_sin_fuentes_lo_dice_aunque_el_modelo_lo_calle(jarvis, model):
     """El ejemplo del propio encargo («investiga las mejores tecnologías…») con internet apagado: todo salía de la cabeza del modelo."""
-    model.wants(PLAN_FIELD, plan(step("Comparar", "researcher", deliverable="comparativa.md"), step("Programar", "coder", 1)))
+    model.wants(PLAN_FIELD, plan(step("Comparar", "researcher", deliverable="comparativa.md"), step("Programar", "coder", 1), step("Informar", "researcher", 2)))
     model.on("Eres el Investigador", call("knowledge_search", query="bases de datos"),
              call("document_create", path="comparativa.md", title="Comparativa", markdown="# Comparativa\n\nLa A aguanta 50.000 registros [1].\n\n## Referencias\n\n[1] Experiencia.\n[2] Tendencias."),
-             call("files_read", path="comparativa.md"), "La mejor es la A.")
-    model.on("Eres el Programador", "Hecho con la A, como pedía la comparativa.")
+             call("files_read", path="comparativa.md"), "La mejor es la A.", call("files_read", path="notas.md"), "Todo hecho con la A.")
+    model.on("Eres el Programador", call("files_write", path="notas.md", content="Hecho con la A"), "Hecho con la A, como pedía la comparativa.")
     model.on("Eres JARVIS. Tu equipo ha terminado", "La mejor es la A.")
     run = await finish(jarvis, jarvis.missions.create("Investiga qué base de datos conviene y haz un prototipo")["id"])
-    document = jarvis.artifacts.file(jarvis.missions.detail(run["id"])["artifacts"][0]["id"]).read_text()
+    made = {a["path"].split("/")[-1]: a["id"] for a in jarvis.missions.detail(run["id"])["artifacts"]}
+    document = jarvis.artifacts.file(made["comparativa.md"]).read_text()
     assert document.startswith("# Comparativa\n\n> **Sin fuentes consultadas.** Internet está apagado") and document.endswith("50.000 registros.")
-    assert run["result"].startswith("La mejor es la A.") and run["result"].count("Sin fuentes consultadas") == 1
+    assert run["result"].startswith("La mejor es la A.") and run["result"].count("Sin fuentes consultadas") == 1, "leer lo del equipo no es consultar"
     assert "Settings → Integraciones" in run["result"]
     asked = [r.messages[-1].content for r in model.requests if r.schema and AUDIT_FIELD in r.schema["properties"]]
-    assert ["No pidas fuentes" in text for text in asked] == [True, False, True], "al auditor no se le ocurre exigir lo que no hay"
+    assert ["No pidas fuentes" in text for text in asked] == [True, False, False, True], "al auditor no se le ocurre exigir lo que no hay"
     assert any("Tampoco hay internet" in m.content for r in model.requests for m in r.messages if m.role == "tool")
 
 

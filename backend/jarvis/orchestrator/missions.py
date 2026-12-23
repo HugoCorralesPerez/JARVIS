@@ -1070,6 +1070,7 @@ class MissionService:
             f"{prompts.objective(run['goal'], criteria)}\n\nRESULTADOS DEL EQUIPO\n{results}\n\nARCHIVOS CREADOS\n{files or 'Ninguno'}"
             + (f"\n\nRESERVAS CONOCIDAS\n{'; '.join(reservations)}" if reservations else "")
             + (f"\n\nFUENTES\n{prompts.BARE}" if self._bare(run, tasks) else "")
+            + ("\n\nCITAS\nConserva los números entre corchetes que lleva cada dato, como [1]." if run["options"].get("sources") else "")
         )
         messages = [Message("system", prompts.SYNTHESIS), Message("user", request)]
         override = self._s.runner.profile_of(self._s.agents.get("jarvis"))

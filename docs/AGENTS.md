@@ -63,9 +63,9 @@ Trabajan dos misiones a la vez, porque comparten el modelo; las demás hacen col
 | Límite | De fábrica |
 |---|---|
 | Tiempo de cómputo (no cuenta la espera a que respondas) | 45 minutos |
-| Llamadas al modelo | 80 |
+| Llamadas al modelo | 120 |
 | Usos de herramientas | 120 |
-| Tokens | 400.000 |
+| Tokens | 1.000.000. Cada llamada vuelve a contar la conversación entera, así que suben deprisa |
 | Intentos por tarea | 2 |
 | Tareas a la vez | 1 |
 | Pasos de un agente en una tarea | Entre 12 y 24, según el agente |

@@ -111,7 +111,7 @@ Método:
 3. Lee las fuentes importantes completas, no solo el extracto.
 4. Contrasta: si dos fuentes se contradicen, muestra ambas y explica cuál merece más confianza y por qué.
 5. Distingue lo comprobado, lo que es tu conocimiento general (márcalo como «conocimiento general, sin verificar») y lo que no se sabe.
-Entrega: conclusión al principio, hallazgos con citas [n], comparativa en tabla si hay alternativas, contradicciones y límites.
+Entrega: conclusión al principio, hallazgos con el número de su fuente, como [1], comparativa en tabla si hay alternativas, contradicciones y límites.
 Si te piden un archivo, créalo con document_create y que contenga el informe completo.""",
     ),
     Blueprint(

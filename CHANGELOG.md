@@ -47,6 +47,7 @@ Primera versión completa.
 - El Auditor rechazaba documentos completos por «estar cortados»: le llegaba un extracto sin decirle que lo era. Ahora se le dice y ve bastante más.
 - El Auditor devolvía trabajos por fallos ya corregidos, porque leía el historial entero. Ahora ve cómo ha quedado cada cosa.
 - Un agente podía adelantarse y hacer también la tarea del siguiente. Ahora sabe de qué se encargan los demás.
+- La misión de ejemplo no cabía en los límites de fábrica y se quedaba en pausa antes del informe. Ahora caben 120 llamadas y un millón de tokens.
 - El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.
@@ -56,6 +57,7 @@ Primera versión completa.
 - Un prototipo podía pasar todas sus pruebas de Python y tener la pantalla muerta por un error en su JavaScript. Ahora se comprueba al escribir la página y otra vez al darla por buena.
 - El Programador elegía bibliotecas que no están en el entorno aislado, como Flask, y lo descubría al ejecutar. Ahora se le avisa al escribir el archivo y se le dice con qué cuenta.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
+- Ese aviso desaparecía de la entrega si el Investigador leía después un archivo de otro agente. Lo que escribe el equipo ya no cuenta como fuente.
 - Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
 - Si movías la carpeta del proyecto, `./jarvis setup` fallaba y JARVIS no arrancaba. Ahora se adapta sin repetir descargas.
 - Si JARVIS se actualizaba con una pestaña abierta, al cambiar de sección podía fallar. Ahora la pestaña carga la versión nueva y va adonde ibas.

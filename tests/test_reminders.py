@@ -888,6 +888,7 @@ def test_las_citas_sin_fuente_se_quitan():
     assert without_phantoms("Tienes dos [1]:\n1. Pan [2]\n2. Gestor", {1}) == "Tienes dos [1]:\n1. Pan\n2. Gestor"
     assert without_phantoms("Usa `a[1]`, lista[1] y [1](https://x.es)", set()) == "Usa `a[1]`, lista[1] y [1](https://x.es)"
     assert without_phantoms("```\nx = [1]\n```", set()) == "```\nx = [1]\n```"
+    assert without_phantoms("Es la mejor [n]. Usa v[n] y `[n]`.", {1}) == "Es la mejor. Usa v[n] y `[n]`.", "copiaba el ejemplo de cómo citar"
 
 
 def test_la_lista_final_de_fuentes_inventadas_desaparece():

@@ -122,9 +122,9 @@ class Autonomy(Section):
     max_parallel: int = Field(1, ge=1, le=4)
     max_attempts: int = Field(2, ge=1, le=4)
     max_minutes: int = Field(45, ge=1, le=480)
-    max_llm_calls: int = Field(80, ge=4, le=1000)
+    max_llm_calls: int = Field(120, ge=4, le=1000)
     max_tool_calls: int = Field(120, ge=4, le=2000)
-    max_tokens: int = Field(400_000, ge=5_000, le=10_000_000)
+    max_tokens: int = Field(1_000_000, ge=5_000, le=10_000_000)
     resume_on_start: bool = False
 
 

@@ -19,9 +19,9 @@ T = TypeVar("T")
 
 @dataclass
 class Limits:
-    llm_calls: int = 80
+    llm_calls: int = 120
     tool_calls: int = 120
-    tokens: int = 400_000
+    tokens: int = 1_000_000
     minutes: float = 45
 
     @classmethod
