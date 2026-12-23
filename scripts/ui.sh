@@ -1,0 +1,28 @@
+#!/bin/bash
+# Construye y prueba la interfaz fuera de la carpeta visible: así las dependencias (miles de archivos)
+# no aparecen en Finder, Spotlight ni Obsidian. El código fuente sigue estando en frontend/.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+WEB="$ROOT/.runtime/web"
+export npm_config_cache="$ROOT/.runtime/cache/npm" npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
+
+mkdir -p "$WEB"
+rsync -a --delete --exclude node_modules --exclude dist --exclude .installed --exclude test-results --exclude playwright-report "$ROOT/frontend/" "$WEB/"
+cd "$WEB"
+wanted="$(shasum -a 256 package-lock.json | cut -d' ' -f1)"
+if [ "$(cat .installed 2>/dev/null || true)" != "$wanted" ]; then
+  for attempt in 1 2 3 4; do
+    npm ci --prefer-offline --no-progress && break
+    [ "$attempt" = 4 ] && { echo "No se pudieron descargar las dependencias de la interfaz" >&2; exit 1; }
+    sleep $((attempt * 5))
+  done
+  echo "$wanted" > .installed
+fi
+
+case "${1:-build}" in
+  build)     npx tsc --noEmit && npx vite build --outDir "$ROOT/frontend/dist" --emptyOutDir ;;
+  typecheck) npx tsc --noEmit ;;
+  test)      npx vitest run ;;
+  e2e)       shift; JARVIS_ROOT="$ROOT" npx playwright test "$@" ;;
+  *)         echo "Uso: scripts/ui.sh build | typecheck | test | e2e" >&2; exit 2 ;;
+esac

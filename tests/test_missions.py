@@ -1,0 +1,316 @@
+"""Equipo de agentes: planificación, dependencias, auditoría, correcciones, pausa, límites y recuperación."""
+
+import asyncio
+
+import pytest
+from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
+
+from jarvis.bootstrap import Lifecycle, build
+from jarvis.core.errors import Conflict, Unavailable
+
+REJECTED = {"approved": False, "score": 35, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
+
+
+def step(title: str, agent: str, *depends: int, deliverable: str = "Un texto con el resultado") -> dict:
+    return {"title": title, "agent": agent, "instructions": f"Haz con cuidado: {title}", "deliverable": deliverable, "depends_on": list(depends)}
+
+
+def plan(*tasks: dict) -> dict:
+    return {"summary": "Plan de prueba", PLAN_FIELD: ["Está completo"], "tasks": list(tasks)}
+
+
+@pytest.fixture(autouse=True)
+def _sin_revision(request):
+    """Las pruebas de reinicio montan su propio JARVIS: no deben compartir base de datos con el de la fixture."""
+    if "jarvis" in request.fixturenames:
+        request.getfixturevalue("jarvis").settings.update("autonomy", {"review_plan": False})
+
+
+async def finish(jarvis, run_id: str, timeout: float = 20) -> dict:
+    return await asyncio.wait_for(jarvis.missions.wait(run_id), timeout)
+
+
+async def test_mision_completa_con_archivos_reales_y_mensajes_entre_agentes(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Investigar", "researcher"), step("Escribir informe", "strategist", 1, deliverable="informe.md")))
+    model.on("Eres el Investigador", "He encontrado tres datos relevantes para el informe.")
+    model.on("Eres el Estratega", call("document_create", path="informe.md", title="Informe", markdown="# Informe\n\nTres datos relevantes."),
+             "El informe está en informe.md con los tres datos.")
+    model.on("Eres JARVIS. Tu equipo ha terminado", "Resultado final: el informe está listo en informe.md.")
+    run = await finish(jarvis, jarvis.missions.create("Prepara un informe sobre algo")["id"])
+    assert run["status"] == "completed", run["error"]
+    detail = jarvis.missions.detail(run["id"])
+    assert [t["status"] for t in detail["tasks"]] == ["completed", "completed"]
+    path = jarvis.artifacts.file(detail["artifacts"][0]["id"])
+    assert path.read_text().startswith("# Informe")
+    routes = {(m["from_agent"], m["to_agent"], m["kind"]) for m in detail["messages"]}
+    assert {("jarvis", "researcher", "assignment"), ("researcher", "auditor", "result"), ("auditor", "jarvis", "approval")} <= routes
+    brief = next(m["content"] for m in detail["messages"] if m["to_agent"] == "strategist")
+    assert "tres datos relevantes" in brief, "el resultado de la primera tarea debe llegar a la segunda"
+    assert jarvis.db.one("SELECT 1 AS yes FROM events WHERE type = 'run.completed'")
+
+
+async def test_el_auditor_obliga_a_corregir(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Analizar", "analyst")))
+    model.wants(AUDIT_FIELD, REJECTED, APPROVED)
+    model.on("Eres el Analista", "Las ventas han subido bastante este trimestre.", "Las ventas han subido un 12 % este trimestre.")
+    run = await finish(jarvis, jarvis.missions.create("Analiza las ventas")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 2 and "12 %" in run["result"]
+    assert "Añade las cifras" in next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
+
+
+async def test_prometer_un_archivo_que_no_existe_se_detecta_sin_preguntar_al_modelo(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Escribir", "coder", deliverable="programa.py")))
+    model.on("Eres el Programador", "He creado el archivo programa.py con todo lo necesario.")
+    model.wants("action", {"action": "abort", "reason": "No hay forma"})
+    run = await finish(jarvis, jarvis.missions.create("Escribe un programa sencillo")["id"])
+    audit = jarvis.missions.tasks(run["id"])[0]["audit"]
+    assert run["status"] == "failed" and not audit["approved"]
+    assert any(c["name"] == "Existe programa.py" and not c["ok"] for c in audit["checks"])
+
+
+async def test_las_pruebas_del_codigo_se_ejecutan_de_verdad(jarvis, model):
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    model.wants(PLAN_FIELD, plan(step("Programar suma", "coder", deliverable="suma.py y test_suma.py")))
+    model.on("Eres el Programador",
+             [call("files_write", path="suma.py", content="def suma(a, b):\n    return a - b\n"),
+              call("files_write", path="test_suma.py", content="from suma import suma\n\ndef test_suma():\n    assert suma(2, 3) == 5\n")],
+             call("tests_run", path="."), "He terminado suma.py y sus pruebas.",
+             call("files_edit", path="suma.py", find="a - b", replace="a + b"), call("tests_run", path="."), "Corregido: suma.py funciona y las pruebas pasan.")
+    run = await finish(jarvis, jarvis.missions.create("Programa una función que sume")["id"], 60)
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed", run["error"]
+    assert task["attempts"] == 2, "el primer intento falla sus propias pruebas aunque el auditor lo dé por bueno"
+    assert any(c["name"] == "Pruebas automáticas" and c["ok"] for c in task["audit"]["checks"])
+
+
+async def test_una_tarea_que_falla_no_arrastra_a_las_independientes_y_se_dice(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Imposible", "researcher"), step("Depende", "strategist", 1), step("Suelta", "analyst")))
+    model.on("Eres el Investigador", "No puedo.")
+    model.on("Eres el Analista", "El análisis independiente está terminado y completo.")
+    model.wants("action", {"action": "abort", "reason": "No se puede"})
+    model.on("Eres JARVIS. Tu equipo ha terminado", "Solo se pudo completar una parte.")
+    run = await finish(jarvis, jarvis.missions.create("Haz tres cosas distintas")["id"])
+    states = {t["title"]: t["status"] for t in jarvis.missions.tasks(run["id"])}
+    assert states == {"Imposible": "failed", "Depende": "failed", "Suelta": "completed"}
+    assert run["status"] != "completed" or run["status_reason"], "una entrega parcial tiene que decirlo"
+
+
+async def test_el_coordinador_cambia_de_agente_cuando_uno_se_atasca(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Redactar", "researcher")))
+    model.on("Eres el Investigador", "No.")
+    model.on("Eres el Estratega", "Aquí está la redacción completa que se pedía.")
+    model.wants("action", {"action": "reassign", "agent": "strategist", "instructions": "Redacta el texto completo", "reason": "Encaja mejor"})
+    run = await finish(jarvis, jarvis.missions.create("Redacta un texto")["id"])
+    assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["agent_id"] == "strategist"
+    assert any(s["type"] == "decision" and "cambia de agente" in s["title"] for s in jarvis.missions.detail(run["id"])["steps"])
+
+
+async def test_plan_ilegible_no_bloquea_el_objetivo(jarvis, model):
+    model.wants(PLAN_FIELD, "esto no es json")
+    model.on("Eres el Programador", "El script está explicado paso a paso en esta respuesta.")
+    run = await finish(jarvis, jarvis.missions.create("Explica un script de python")["id"])
+    assert run["status"] == "completed" and jarvis.missions.tasks(run["id"])[0]["agent_id"] == "coder"
+
+
+async def test_nada_se_ejecuta_hasta_aprobar_el_plan_y_se_puede_pedir_otro(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Primera versión", "researcher")), plan(step("Segunda versión", "analyst")))
+    model.on("Eres el Analista", "Trabajo terminado según el segundo plan.")
+    run = jarvis.missions.create("Objetivo con revisión", options={"review_plan": True})
+    first = await approval(jarvis)
+    assert first["kind"] == "plan" and jarvis.missions.get(run["id"])["status"] == "awaiting_plan"
+    assert not [r for r in model.requests if r.tools], "ningún agente debe haber trabajado aún"
+    jarvis.approvals.decide(first["id"], False, note="Que lo haga el analista")
+    second = await until(lambda: next((a for a in jarvis.approvals.list("pending") if a["id"] != first["id"]), None))
+    assert second["preview"]["plan"]["tasks"][0]["title"] == "Segunda versión"
+    jarvis.approvals.decide(second["id"], True)
+    assert (await finish(jarvis, run["id"]))["status"] == "completed"
+
+
+async def test_editar_el_plan_invalida_lo_que_se_iba_a_aprobar(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Original", "researcher")))
+    model.on("Eres el Analista", "Hecho según el plan editado por la persona.")
+    run = jarvis.missions.create("Objetivo editable", options={"review_plan": True})
+    old = await approval(jarvis)
+    edited = plan(step("Editada", "analyst"))
+    jarvis.missions.edit_plan(run["id"], edited)
+    new = await approval(jarvis)
+    assert new["preview"]["plan"]["tasks"][0]["title"] == "Editada" and new["args_hash"] != old["args_hash"]
+    jarvis.approvals.decide(new["id"], True)
+    await finish(jarvis, run["id"])
+    assert jarvis.missions.tasks(run["id"])[0]["title"] == "Editada"
+
+
+async def test_rechazar_el_plan_cancela(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("X tarea", "researcher")))
+    run = jarvis.missions.create("Objetivo rechazado", options={"review_plan": True})
+    jarvis.approvals.decide((await approval(jarvis))["id"], False)
+    assert (await finish(jarvis, run["id"]))["status"] == "cancelled"
+
+
+async def test_pausar_y_reanudar_sin_repetir_lo_hecho(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Primera", "researcher"), step("Segunda", "analyst", 1)))
+    model.on("Eres el Investigador", "Primera parte terminada con todo detalle.")
+    gate = asyncio.Event()
+
+    async def slow(_):
+        await gate.wait()
+        return "Segunda parte terminada con todo detalle."
+
+    model.on("Eres el Analista", slow)
+    run = jarvis.missions.create("Objetivo en dos partes")
+    await until(lambda: [t["status"] for t in jarvis.missions.tasks(run["id"])] == ["completed", "running"])
+    jarvis.missions.pause(run["id"])
+    paused = await finish(jarvis, run["id"])
+    assert paused["status"] == "paused"
+    before = sum("Eres el Investigador" in r.messages[0].content for r in model.requests)
+    gate.set()
+    jarvis.missions.resume(run["id"])
+    done = await finish(jarvis, run["id"])
+    assert done["status"] == "completed"
+    assert sum("Eres el Investigador" in r.messages[0].content for r in model.requests) == before == 1
+
+
+async def test_cancelar_corta_en_el_momento(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Eterna", "researcher")))
+
+    async def never(_):
+        await asyncio.sleep(60)
+
+    model.on("Eres el Investigador", never)
+    run = jarvis.missions.create("Objetivo interminable")
+    await until(lambda: jarvis.missions.get(run["id"])["status"] == "running")
+    jarvis.missions.cancel(run["id"])
+    assert (await finish(jarvis, run["id"], 3))["status"] == "cancelled"
+    with pytest.raises(Conflict):
+        jarvis.missions.cancel(run["id"])
+
+
+async def test_al_agotar_el_presupuesto_se_pausa_y_se_puede_ampliar(jarvis, model):
+    jarvis.settings.update("autonomy", {"max_tool_calls": 4})
+    model.wants(PLAN_FIELD, plan(step("Listar mucho", "researcher")))
+    counter = iter(range(1, 7))
+
+    def work(_):
+        n = next(counter, None)
+        return call("files_search", text=f"cosa{n}") if n else "Revisado todo y terminado correctamente."
+
+    model.on("Eres el Investigador", work)
+    run = jarvis.missions.create("Objetivo caro")
+    paused = await finish(jarvis, run["id"])
+    assert paused["status"] == "paused" and "límite" in paused["status_reason"]
+    assert paused["usage"]["tool_calls"] == 4
+    jarvis.missions.resume(run["id"])
+    done = await finish(jarvis, run["id"])
+    assert done["status"] == "completed" and done["budget"]["tool_calls"] == 8
+
+
+async def test_un_bucle_de_llamadas_identicas_se_frena(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Bucle", "researcher")))
+    model.on(lambda r: bool(r.tools), call("files_search", text="siempre lo mismo"))
+    model.on(lambda r: not r.tools and not r.schema and "Eres el Investigador" in r.messages[0].content, "Entrego lo que tengo: no había nada.")
+    run = await finish(jarvis, jarvis.missions.create("Objetivo que invita al bucle")["id"])
+    used = jarvis.db.value("SELECT COUNT(*) FROM tool_calls WHERE run_id = ?", (run["id"],))
+    assert used <= 6 and run["status"] in ("completed", "failed")
+
+
+async def test_si_el_modelo_cae_la_mision_queda_en_pausa_no_perdida(jarvis, model, monkeypatch):
+    monkeypatch.setattr("jarvis.orchestrator.missions.RETRY_WAITS", (0, 0))
+    model.wants(PLAN_FIELD, plan(step("Trabajar", "researcher")))
+    model.on("Eres el Investigador", Unavailable("Ollama no responde", code="model_connection"))
+    run = jarvis.missions.create("Objetivo sin modelo")
+    assert (await finish(jarvis, run["id"]))["status"] == "paused"
+    model.on("Eres el Investigador", "El modelo ha vuelto y el trabajo está hecho.")
+    jarvis.missions.resume(run["id"])
+    assert (await finish(jarvis, run["id"]))["status"] == "completed"
+
+
+async def test_autorizar_para_toda_la_mision_y_estado_visible(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Calcular", "coder")))
+    model.on("Eres el Programador", call("code_run", code="print(6 * 7)"), call("code_run", code="print(6 * 8)"), "Los resultados son 42 y 48, calculados.")
+    run = jarvis.missions.create("Calcula dos productos")
+    ask = await approval(jarvis)
+    assert jarvis.missions.get(run["id"])["status"] == "waiting_approval" and jarvis.agents.get("coder")["activity"]["state"] == "waiting"
+    jarvis.approvals.decide(ask["id"], True, scope="run")
+    done = await finish(jarvis, run["id"], 60)
+    assert done["status"] == "completed" and not jarvis.approvals.list("pending")
+    outputs = [r["result"] for r in jarvis.db.all("SELECT result FROM tool_calls WHERE run_id = ? ORDER BY rowid", (run["id"],))]
+    assert "42" in outputs[0] and "48" in outputs[1]
+
+
+async def test_reiniciar_a_mitad_y_continuar(config, model):
+    """El caso que de verdad importa: apagar el Mac con una misión a medias."""
+    model.wants(PLAN_FIELD, plan(step("Primera", "researcher"), step("Segunda", "analyst", 1)))
+    model.on("Eres el Investigador", "Primera parte terminada con todo detalle.")
+
+    async def never(_):
+        await asyncio.sleep(60)
+
+    model.on("Eres el Analista", never)
+    first = build(config, {"ollama": model})
+    first.settings.update("autonomy", {"review_plan": False})
+    lifecycle = Lifecycle(first)
+    await lifecycle.start()
+    run_id = first.missions.create("Objetivo que sobrevive a un apagón")["id"]
+    await until(lambda: [t["status"] for t in first.missions.tasks(run_id)] == ["completed", "running"])
+    await lifecycle.stop()
+
+    model.on("Eres el Analista", "Segunda parte terminada tras el reinicio.")
+    second = build(config, {"ollama": model})
+    again = Lifecycle(second)
+    await again.start()
+    assert second.missions.get(run_id)["status"] == "paused"
+    second.missions.resume(run_id)
+    done = await asyncio.wait_for(second.missions.wait(run_id), 20)
+    assert done["status"] == "completed"
+    assert sum("Eres el Investigador" in r.messages[0].content for r in model.requests) == 1
+    await again.stop()
+
+
+async def test_una_autorizacion_pendiente_sigue_ahi_tras_reiniciar(config, model):
+    model.wants(PLAN_FIELD, plan(step("Revisable", "researcher")))
+    first = build(config, {"ollama": model})
+    lifecycle = Lifecycle(first)
+    await lifecycle.start()
+    run_id = first.missions.create("Objetivo con plan por aprobar")["id"]
+    ask = await approval(first)
+    await lifecycle.stop()
+    second = build(config, {"ollama": model})
+    again = Lifecycle(second)
+    await again.start()
+    pending = await approval(second)
+    assert pending["id"] == ask["id"]
+    model.on("Eres el Investigador", "Terminado después de aprobar el plan.")
+    second.approvals.decide(pending["id"], True)
+    assert (await asyncio.wait_for(second.missions.wait(run_id), 20))["status"] == "completed"
+    await again.stop()
+
+
+async def test_encargo_directo_a_un_agente_y_trabajo_en_equipo(jarvis, model):
+    model.on("Eres el Estratega", call("delegate", agent="analyst", task="Calcula el margen medio del sector"), "Según el Analista, el margen medio es del 8 %.")
+    model.on("Eres el Analista", "El margen medio es del 8 %.")
+    job = jarvis.missions.assign("strategist", "Valora si el margen es razonable")
+    run = await finish(jarvis, job["id"])
+    kinds = [(m["from_agent"], m["to_agent"], m["kind"]) for m in jarvis.missions.detail(run["id"])["messages"]]
+    if "delegate" in jarvis.agents.get("strategist")["tools"]:
+        assert ("strategist", "analyst", "assignment") in kinds and ("analyst", "strategist", "result") in kinds
+    assert run["status"] == "completed" and run["kind"] == "agent"
+
+
+async def test_tareas_independientes_en_paralelo_si_se_permite(jarvis, model):
+    jarvis.settings.update("autonomy", {"max_parallel": 2})
+    model.wants(PLAN_FIELD, plan(step("Una", "researcher"), step("Otra", "analyst")))
+    together, peak = 0, 0
+
+    async def work(_):
+        nonlocal together, peak
+        together += 1
+        peak = max(peak, together)
+        await asyncio.sleep(0.05)
+        together -= 1
+        return "Parte terminada con suficiente detalle."
+
+    model.on(lambda r: bool(r.tools), work)
+    run = await finish(jarvis, jarvis.missions.create("Dos cosas a la vez")["id"])
+    starts = [t["started_at"] for t in jarvis.missions.tasks(run["id"])]
+    assert run["status"] == "completed" and all(starts)

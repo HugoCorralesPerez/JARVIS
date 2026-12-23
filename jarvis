@@ -1,0 +1,193 @@
+#!/bin/bash
+# JARVIS: instalar, arrancar y mantener. Todo ocurre dentro de esta carpeta; borrarla lo desinstala por completo.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)"
+RUNTIME="$ROOT/.runtime"
+PY="$ROOT/backend/.venv/bin/python"
+UV="$RUNTIME/bootstrap/bin/uv"
+UV_VERSION="0.14.0"
+OLLAMA_VERSION="0.40.25"
+OLLAMA_SHA="156f23311c9c6fe4c103f9f8dcbb9333856993d670991ab77205cfe23eadd988"
+VOICE_MODEL="mlx-community/whisper-large-v3-turbo-q4"
+MODELS=("embeddinggemma:300m" "qwen3.5:4b-q4_K_M" "qwen3.5:9b-q4_K_M")
+
+export UV_CACHE_DIR="$RUNTIME/cache/uv" UV_PYTHON_INSTALL_DIR="$RUNTIME/python" UV_PYTHON_PREFERENCE=only-managed
+export UV_HTTP_TIMEOUT=300 UV_CONCURRENT_DOWNLOADS=2 npm_config_cache="$RUNTIME/cache/npm" npm_config_update_notifier=false
+
+say()  { printf '\033[36m▸\033[0m %s\n' "$*"; }
+good() { printf '\033[32m✓\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m!\033[0m %s\n' "$*"; }
+die()  { printf '\033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Conexiones flojas: se reintenta con pausas crecientes y cada herramienta continúa donde se quedó.
+retry() {
+  local attempt
+  for attempt in 1 2 3 4 5 6; do
+    if "$@"; then return 0; fi
+    [ "$attempt" = 6 ] && return 1
+    warn "Ha fallado. Reintento en $((attempt * 5)) s"; sleep $((attempt * 5))
+  done
+}
+
+setting() { # valor de .env o el de fábrica
+  local value=""
+  [ -f "$ROOT/.env" ] && value="$(sed -n "s/^$1=//p" "$ROOT/.env" | tail -1 | tr -d "\"'")"
+  echo "${!1:-${value:-$2}}"
+}
+PORT="$(setting JARVIS_PORT 8420)"
+URL="http://127.0.0.1:$PORT"
+DATA="$(setting JARVIS_DATA_DIR "$ROOT/data")"
+case "$DATA" in /*) ;; *) DATA="$ROOT/${DATA#./}" ;; esac
+
+alive() { curl -fs --max-time 2 "$URL/api/health" 2>/dev/null | grep -q '"JARVIS"'; }
+pid()   { # el proceso que tiene los datos abiertos, comprobando que de verdad es JARVIS
+  local id; id="$(cat "$DATA/jarvis.lock" 2>/dev/null || true)"
+  [ -n "$id" ] && ps -p "$id" -o command= 2>/dev/null | grep -q -- "-m jarvis" && echo "$id"
+}
+ready() { [ -x "$PY" ] || die "JARVIS no está instalado todavía. Ejecuta: ./jarvis setup"; }
+
+# ── Instalación ──────────────────────────────────────────────────────
+setup_python() {
+  xcode-select -p >/dev/null 2>&1 || die "Faltan las herramientas de Apple. Ejecuta «xcode-select --install» y vuelve a intentarlo."
+  if [ ! -x "$UV" ]; then
+    say "Preparando el instalador"
+    /usr/bin/python3 -m venv "$RUNTIME/bootstrap"
+    retry "$RUNTIME/bootstrap/bin/pip" install -q --disable-pip-version-check "uv==$UV_VERSION" || die "No se pudo descargar uv"
+  fi
+  say "Python y librerías"
+  retry "$UV" sync --project "$ROOT/backend" --frozen -q || die "No se pudieron instalar las librerías"
+  good "Núcleo instalado"
+}
+
+setup_sandbox() {
+  local env="$RUNTIME/envs/sandbox"
+  [ -x "$env/bin/python" ] || "$UV" venv --python 3.13 "$env" -q
+  say "Entorno aislado para ejecutar código"
+  retry "$UV" pip install -q --python "$env/bin/python" -r "$ROOT/scripts/sandbox-requirements.txt" || die "No se pudo instalar el entorno aislado"
+  # Compilado de antemano: dentro del recinto no se puede escribir y cada arranque tardaría segundos.
+  "$env/bin/python" -m compileall -q -j 0 "$env/lib" >/dev/null 2>&1 || true
+  good "Entorno aislado listo"
+}
+
+setup_ollama() {
+  if [ -x "$RUNTIME/ollama/ollama" ] && "$RUNTIME/ollama/ollama" --version 2>&1 | grep -q "$OLLAMA_VERSION"; then
+    good "Motor de modelos $OLLAMA_VERSION"; return
+  fi
+  local file="$RUNTIME/downloads/ollama-darwin-$OLLAMA_VERSION.tgz"
+  mkdir -p "$RUNTIME/downloads"
+  say "Motor de modelos Ollama $OLLAMA_VERSION"
+  retry curl -fL --progress-bar -C - -o "$file" "https://github.com/ollama/ollama/releases/download/v$OLLAMA_VERSION/ollama-darwin.tgz" \
+    || die "No se pudo descargar Ollama"
+  if [ "$(shasum -a 256 "$file" | cut -d' ' -f1)" != "$OLLAMA_SHA" ]; then
+    rm -f "$file"; die "La descarga de Ollama no coincide con la oficial y se ha descartado. Vuelve a intentarlo."
+  fi
+  rm -rf "$RUNTIME/ollama" && mkdir -p "$RUNTIME/ollama" && tar -xzf "$file" -C "$RUNTIME/ollama"
+  good "Motor de modelos listo"
+}
+
+setup_ui() {
+  if ! command -v npm >/dev/null; then
+    [ -f "$ROOT/frontend/dist/index.html" ] && { good "Interfaz ya construida"; return; }
+    die "Hace falta Node.js 22 o posterior para construir la interfaz: https://nodejs.org"
+  fi
+  say "Interfaz"
+  "$ROOT/scripts/ui.sh" build || die "No se pudo construir la interfaz"
+  good "Interfaz construida"
+}
+
+setup_models() {
+  say "Modelos de lenguaje (se pueden interrumpir y continuar otro día)"
+  "$PY" -m jarvis.llm.download "${MODELS[@]}" || { warn "Faltan modelos: vuelve a ejecutar «./jarvis setup» para continuar"; return 0; }
+  good "Modelos listos"
+}
+
+setup_voice() {
+  local env="$RUNTIME/envs/voice"
+  command -v ffmpeg >/dev/null || [ -x /opt/homebrew/bin/ffmpeg ] || warn "Falta ffmpeg: sin él no se puede transcribir (brew install ffmpeg)"
+  say "Transcripción de voz"
+  [ -x "$env/bin/python" ] || "$UV" venv --python 3.13 "$env" -q
+  # mlx-whisper declara torch pero no lo usa para transcribir: se evita bajar 80 MB inútiles.
+  echo "torch ; sys_platform == 'never'" > "$RUNTIME/envs/voice-overrides.txt"
+  retry "$UV" pip install -q --python "$env/bin/python" --override "$RUNTIME/envs/voice-overrides.txt" -r "$ROOT/scripts/voice-requirements.txt" \
+    || { warn "Voz sin instalar: vuelve a ejecutar «./jarvis setup»"; return 0; }
+  HF_HOME="$RUNTIME/hf" HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1 retry "$env/bin/python" -c \
+    "from huggingface_hub import snapshot_download as d; d('$VOICE_MODEL', max_workers=1)" >/dev/null \
+    || { warn "Falta el modelo de voz: vuelve a ejecutar «./jarvis setup»"; return 0; }
+  good "Transcripción lista"
+}
+
+setup() {
+  local models=1 voice=1 option
+  for option in "$@"; do
+    case "$option" in --sin-modelos) models=0 ;; --sin-voz) voice=0 ;; *) die "Opción desconocida: $option" ;; esac
+  done
+  [ "$(uname -m)" = arm64 ] || warn "Este Mac no tiene chip de Apple: los modelos irán muy lentos y la transcripción no funcionará"
+  mkdir -p "$RUNTIME"
+  setup_python; setup_sandbox; setup_ollama; setup_ui
+  good "JARVIS ya se puede abrir con: ./jarvis start"
+  [ "$models" = 0 ] || setup_models
+  [ "$voice" = 0 ] || setup_voice
+  echo; "$PY" -m jarvis.cli doctor || true
+}
+
+# ── Uso diario ───────────────────────────────────────────────────────
+start() {
+  ready
+  local show=1 option
+  for option in "$@"; do
+    case "$option" in --sin-abrir) show=0 ;; --primer-plano) cd "$ROOT"; exec "$PY" -m jarvis ;; *) die "Opción desconocida: $option" ;; esac
+  done
+  if alive; then
+    good "JARVIS ya estaba en marcha: $URL"
+  else
+    curl -s --max-time 2 -o /dev/null "$URL" && die "El puerto $PORT lo usa otro programa. Cambia JARVIS_PORT en el archivo .env"
+    mkdir -p "$DATA/logs"
+    # «exec» y las tres redirecciones lo desligan de esta terminal: puedes cerrarla.
+    (cd "$ROOT"; exec nohup "$PY" -m jarvis </dev/null >"$DATA/logs/arranque.log" 2>&1) &
+    disown
+    local n
+    for n in $(seq 1 120); do alive && break; sleep 0.25; done
+    alive || { tail -20 "$DATA/logs/arranque.log" >&2; die "JARVIS no ha arrancado. Detalles en $DATA/logs/arranque.log"; }
+    good "JARVIS en marcha: $URL"
+  fi
+  [ "$show" = 0 ] || open "$URL"
+}
+
+stop() {
+  local id n; id="$(pid || true)"
+  [ -n "$id" ] || { good "JARVIS no estaba en marcha"; return; }
+  kill -TERM "$id"
+  for n in $(seq 1 120); do kill -0 "$id" 2>/dev/null || { good "JARVIS se ha cerrado"; return; }; sleep 0.25; done
+  die "JARVIS (proceso $id) sigue cerrándose después de 30 s. Espera un poco o mira ./jarvis logs"
+}
+
+usage() {
+  cat <<TEXT
+JARVIS, tu sistema personal de agentes. Todo ocurre en este Mac.
+
+  ./jarvis setup [--sin-modelos] [--sin-voz]   instala o completa lo que falte (se puede repetir)
+  ./jarvis start [--sin-abrir]                 arranca y abre la interfaz
+  ./jarvis stop | restart | status             parar, reiniciar, ver el estado
+  ./jarvis doctor                              comprueba cada pieza y dice qué hacer si algo falla
+  ./jarvis logs                                registro técnico en directo
+  ./jarvis backup                              copia completa: datos, documentos y resultados
+  ./jarvis restore <copia>                     recupera una copia (la situación actual se guarda antes)
+  ./jarvis test [--interfaz] [--real]          pruebas; con navegador; con los modelos de verdad
+TEXT
+}
+
+case "${1:-}" in
+  setup)   shift; setup "$@" ;;
+  start)   shift; start "$@" ;;
+  stop)    stop ;;
+  restart) stop; shift; start "$@" ;;
+  status)  if alive; then good "En marcha: $URL (proceso $(pid || echo '?'))"; "$PY" -m jarvis.cli status; else warn "Parado"; exit 3; fi ;;
+  doctor)  ready; "$PY" -m jarvis.cli doctor ;;
+  logs)    tail -n 80 -F "$DATA/logs/jarvis.log" ;;
+  backup)  ready; "$PY" -m jarvis.cli backup ;;
+  restore) ready; [ -n "${2:-}" ] || die "Di qué copia: ./jarvis restore backups/<archivo>"; [ -z "$(pid || true)" ] || die "Antes hay que pararlo: ./jarvis stop"; "$PY" -m jarvis.cli restore "$2" ;;
+  test)    ready; shift; "$ROOT/scripts/test.sh" "$@" ;;
+  ""|help|-h|--help|ayuda) usage ;;
+  *)       usage; die "No conozco «$1»" ;;
+esac

@@ -1,0 +1,125 @@
+"""Núcleo: base de datos, ajustes, censura de secretos y sucesos."""
+
+import sqlite3
+
+import pytest
+
+from jarvis.core.db import Database
+from jarvis.core.errors import Invalid
+from jarvis.core.redact import find_secrets, is_sensitive, redact, redact_data
+from jarvis.core.util import clip, new_id, now_iso, parse_iso, slugify
+
+
+def test_transaccion_se_deshace_entera_si_algo_falla(jarvis):
+    db = jarvis.db
+    before = db.value("SELECT COUNT(*) FROM notifications")
+    with pytest.raises(RuntimeError), db.tx():
+        jarvis.notifier.send("Primero")
+        with db.tx():
+            jarvis.notifier.send("Segundo")
+        raise RuntimeError
+    assert db.value("SELECT COUNT(*) FROM notifications") == before
+
+
+def test_migrar_dos_veces_no_cambia_nada_y_la_copia_es_legible(jarvis, tmp_path):
+    assert jarvis.db.migrate() == []
+    assert jarvis.db.integrity()
+    jarvis.settings.update("general", {"user_name": "Ada"})
+    copy = jarvis.db.backup(tmp_path / "copias")
+    assert copy.stat().st_mode & 0o777 == 0o600
+    restored = Database(copy)
+    assert "Ada" in restored.value("SELECT value FROM settings WHERE key = 'general'")
+    restored.close()
+
+
+def test_solo_se_conservan_las_ultimas_copias(jarvis, tmp_path):
+    for _ in range(5):
+        jarvis.db.backup(tmp_path / "c", keep=3)
+    assert len(list((tmp_path / "c").glob("*.db"))) == 3
+
+
+def test_los_nombres_de_columna_no_admiten_sql(jarvis):
+    with pytest.raises(ValueError):
+        jarvis.db.insert("settings", {"key) VALUES ('x'); DROP TABLE settings; --": 1})
+
+
+def test_la_carpeta_de_datos_es_privada(jarvis):
+    assert jarvis.config.data_dir.stat().st_mode & 0o777 == 0o700
+    assert jarvis.config.db_path.stat().st_mode & 0o777 == 0o600
+
+
+def test_ajustes_se_validan_y_persisten(jarvis):
+    jarvis.settings.update("autonomy", {"max_minutes": 12})
+    jarvis.settings.reload()
+    assert jarvis.settings.autonomy.max_minutes == 12
+    with pytest.raises(Invalid):
+        jarvis.settings.update("autonomy", {"max_minutes": 0})
+    with pytest.raises(Invalid):
+        jarvis.settings.update("autonomy", {"inventado": 1})
+
+
+@pytest.mark.parametrize("level", ["2", "4"])
+def test_ningun_ajuste_puede_quitar_la_confirmacion_en_niveles_criticos(jarvis, level):
+    with pytest.raises(Invalid, match="siempre exige confirmación"):
+        jarvis.settings.update("permissions", {"levels": {level: "auto"}})
+
+
+def test_un_ajuste_corrupto_no_impide_arrancar(jarvis):
+    jarvis.db.execute("INSERT OR REPLACE INTO settings VALUES ('permissions', '{\"levels\": {\"4\": \"auto\"}}', ?)", (now_iso(),))
+    jarvis.settings.reload()
+    assert jarvis.settings.permissions.levels["4"] == "ask"
+    assert jarvis.db.one("SELECT * FROM events WHERE type = 'settings.reset'")
+
+
+# Se montan por partes para que ningún analizador de secretos confunda este archivo con una fuga real.
+FAKE = {
+    "openai": "sk-" + "proj-" + "a1B2c3D4" * 4,
+    "github": "ghp_" + "Z9y8X7w6" * 4,
+    "aws": "AKIA" + "ABCDEFGH12345678",
+    "tarjeta": "4111 1111 1111 1111",
+    "iban": "ES91 2100 0418 4502 0005 1332",
+    "clave": "mi contraseña es " + "Tr3s.Gatos",
+    "url": "postgres://ana:" + "secreta123" + "@servidor/db",
+}
+
+
+@pytest.mark.parametrize("name", FAKE)
+def test_detecta_y_oculta_secretos(name):
+    text = f"Apunta esto: {FAKE[name]} gracias"
+    assert find_secrets(text), name
+    if name != "iban":
+        hidden = redact(text)
+        assert FAKE[name].split()[-1].split("@")[0].split(":")[-1] not in hidden, hidden
+
+
+def test_no_confunde_texto_normal_con_secretos():
+    for text in ("El token de la sesión caduca en 5 minutos", "Reunión el 12/03/2026 a las 10:30", "Pedido 1234567890123 enviado", "Mi clave para concentrarme es el silencio"):
+        assert redact(text) == text, text
+
+
+def test_oculta_secretos_en_estructuras_anidadas():
+    assert FAKE["github"] not in str(redact_data({"a": [{"b": FAKE["github"]}]}))
+
+
+def test_temas_sensibles():
+    assert is_sensitive("Me han diagnosticado diabetes")
+    assert not is_sensitive("Prefiero el café sin azúcar")
+
+
+def test_los_sucesos_se_guardan_sin_secretos(jarvis):
+    jarvis.bus.emit("prueba.uno", f"Clave {FAKE['openai']}", data={"x": FAKE["aws"]})
+    row = jarvis.db.one("SELECT * FROM events WHERE type = 'prueba.uno'")
+    assert FAKE["openai"] not in row["message"] and FAKE["aws"] not in row["data"]
+
+
+def test_utilidades():
+    ids = [new_id("x") for _ in range(50)]
+    assert len(set(ids)) == 50
+    assert slugify("Año Nuevo: ¡plan!") == "ano-nuevo-plan"
+    assert len(clip("a" * 1000, 100)) <= 101
+    assert parse_iso(now_iso()).tzinfo
+
+
+def test_sqlite_tiene_borrado_seguro(jarvis):
+    assert jarvis.db.value("PRAGMA secure_delete") == 1
+    assert sqlite3.sqlite_version_info >= (3, 44)

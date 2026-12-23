@@ -1,0 +1,18 @@
+# Binarios, modelos y cachés (se regeneran con ./jarvis setup)
+.runtime/
+# Datos personales: nunca se versionan
+data/
+backups/
+.env
+# Artefactos de desarrollo
+node_modules/
+.venv/
+dist/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+test-results/
+playwright-report/
+.DS_Store

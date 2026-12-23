@@ -1,0 +1,170 @@
+"""Ejecución de código, comandos y pruebas, siempre dentro del entorno aislado."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from ...core.errors import Invalid
+from ...core.util import clip
+from ..registry import Tool, ToolContext, ToolResult
+from ..sandbox import SandboxResult
+
+
+class CodeArgs(BaseModel):
+    code: str = Field(
+        description="Programa completo en Python 3.13. Hay numpy, pandas, matplotlib y openpyxl. Sin acceso a internet", min_length=3
+    )
+    timeout_s: int = Field(60, ge=5, le=300)
+
+
+class ScriptArgs(BaseModel):
+    path: str = Field(description="Script .py o .js del espacio de trabajo")
+    args: list[str] = Field(default_factory=list, max_length=20)
+    timeout_s: int = Field(60, ge=5, le=300)
+
+
+class ShellArgs(BaseModel):
+    command: str = Field(
+        description="Un solo comando, sin tuberías. Permitidos: python, pytest, node, git (solo consulta), "
+        "ls, cat, head, tail, wc, grep, find, sort, uniq, diff, cut, stat, du",
+        max_length=1000,
+    )
+
+
+class TestArgs(BaseModel):
+    path: str = Field(".", description="Archivo o carpeta de pruebas")
+
+
+async def _launch(ctx: ToolContext, argv: list[str], timeout_s: float) -> tuple[SandboxResult, list[dict[str, Any]]]:
+    started = time.time() - 1
+    result = await ctx.services.sandbox.run(argv, ctx.workspace.root, timeout_s=timeout_s, read_folders=ctx.workspace.read_folders)
+    created = ctx.services.artifacts.sweep(
+        ctx.workspace.root,
+        ctx.workspace.files(),
+        started,
+        agent_id=ctx.agent_id,
+        run_id=ctx.run_id,
+        task_id=ctx.task_id,
+        project_id=ctx.project_id,
+    )
+    return result, created
+
+
+def _outcome(result: SandboxResult, created: list[dict[str, Any]], heading: str = "") -> ToolResult:
+    text = (heading + "\n" if heading else "") + result.report()
+    if created:
+        text += "\nArchivos creados o modificados: " + ", ".join(Path(a["path"]).name for a in created[:20])
+    return ToolResult(
+        text, {"exit_code": result.exit_code, "duration_ms": result.duration_ms, "ok": result.ok, "artifacts": [a["id"] for a in created]}
+    )
+
+
+async def code_run(ctx: ToolContext, args: CodeArgs) -> ToolResult:
+    script = ctx.workspace.root / ".tmp" / f"codigo-{int(time.time() * 1000)}.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(args.code, encoding="utf-8")
+    try:
+        result, created = await _launch(ctx, [str(ctx.services.sandbox.python), str(script)], args.timeout_s)
+    finally:
+        script.unlink(missing_ok=True)
+    return _outcome(result, created)
+
+
+async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:
+    path = ctx.workspace.existing(args.path)
+    if path.suffix == ".py":
+        argv = [str(ctx.services.sandbox.python), str(path), *args.args]
+    elif path.suffix in (".js", ".mjs", ".cjs") and ctx.services.sandbox.node:
+        argv = [str(ctx.services.sandbox.node), str(path), *args.args]
+    else:
+        raise Invalid("Solo se ejecutan scripts de Python (.py) y JavaScript (.js)")
+    return _outcome(*await _launch(ctx, argv, args.timeout_s))
+
+
+async def shell_run(ctx: ToolContext, args: ShellArgs) -> ToolResult:
+    return _outcome(*await _launch(ctx, ctx.services.sandbox.parse(args.command), 60))
+
+
+async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
+    """Pruebas del software que escriben los agentes: pytest o el ejecutor integrado de Node."""
+    path = ctx.workspace.existing(args.path)
+    files = [path] if path.is_file() else ctx.workspace.files(path)
+    sandbox = ctx.services.sandbox
+    if any(f.name.startswith("test_") or f.name.endswith("_test.py") for f in files if f.suffix == ".py"):
+        argv = [str(sandbox.python), "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", str(path)]
+    elif sandbox.node and (tests := [f for f in files if f.name.endswith((".test.js", ".test.mjs", ".spec.js"))]):
+        argv = [str(sandbox.node), "--test", *map(str, tests[:50])]
+    else:
+        raise Invalid("No hay pruebas: crea archivos test_*.py (pytest) o *.test.js (Node)")
+    result, created = await _launch(ctx, argv, 120)
+    verdict = "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN"
+    return _outcome(result, created, verdict)
+
+
+def _code_preview(ctx: ToolContext, args: CodeArgs) -> dict[str, Any]:
+    return {"title": "Ejecutar un programa de Python en el entorno aislado", "content": clip(args.code, 12_000), "language": "python"}
+
+
+def _script_preview(ctx: ToolContext, args: ScriptArgs) -> dict[str, Any]:
+    path = ctx.workspace.existing(args.path)
+    return {
+        "title": f"Ejecutar {ctx.workspace.display(path)} {' '.join(args.args)}".strip(),
+        "content": clip(path.read_text(encoding="utf-8", errors="replace"), 12_000),
+    }
+
+
+TOOLS = [
+    Tool(
+        "code_run",
+        "Ejecutar código Python",
+        "Ejecuta un programa de Python en un entorno aislado sin red y devuelve su salida.",
+        3,
+        CodeArgs,
+        code_run,
+        "ejecución",
+        timeout_s=320,
+        preview=_code_preview,
+        scopes=("once", "run"),
+    ),
+    Tool(
+        "script_run",
+        "Ejecutar script",
+        "Ejecuta un script .py o .js que ya existe en el espacio de trabajo.",
+        3,
+        ScriptArgs,
+        script_run,
+        "ejecución",
+        timeout_s=320,
+        preview=_script_preview,
+        scopes=("once", "run"),
+    ),
+    Tool(
+        "shell_run",
+        "Ejecutar comando",
+        "Ejecuta un comando de la lista permitida en el entorno aislado.",
+        3,
+        ShellArgs,
+        shell_run,
+        "ejecución",
+        timeout_s=80,
+        scopes=("once", "run"),
+        preview=lambda ctx, args: {"title": f"Ejecutar: {args.command}"},
+    ),
+    Tool(
+        "tests_run",
+        "Ejecutar pruebas",
+        "Ejecuta las pruebas automáticas (pytest o node --test) del espacio de trabajo.",
+        3,
+        TestArgs,
+        tests_run,
+        "ejecución",
+        timeout_s=140,
+        scopes=("once", "run"),
+        max_chars=8000,
+        preview=lambda ctx, args: {"title": f"Ejecutar las pruebas de {args.path}"},
+    ),
+]

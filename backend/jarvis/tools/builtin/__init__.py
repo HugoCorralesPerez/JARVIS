@@ -1,0 +1,9 @@
+"""Herramientas incluidas de serie."""
+
+from ..registry import ToolRegistry
+from . import brain, data, execution, files, web
+
+
+def register_all(registry: ToolRegistry) -> None:
+    for module in (files, data, execution, web, brain):
+        registry.add(*module.TOOLS)

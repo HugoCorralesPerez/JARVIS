@@ -1,0 +1,6 @@
+# Lo que pueden usar los programas que escriben los agentes. Versiones probadas.
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
+openpyxl==3.1.5
+pytest==9.2.0

@@ -1,0 +1,136 @@
+"""Memoria inmediata: qué parte de la conversación y qué contexto extra lee el modelo en cada turno.
+
+El principio (instrucciones e historial) se mantiene idéntico entre turnos para que el modelo reutilice su caché;
+lo que cambia (hora, recuerdos, documentos) viaja pegado al último mensaje.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from ..core.util import clip, estimate_tokens, loads, local_now, one_line
+from ..knowledge.service import cite
+from ..llm.base import Message
+
+if TYPE_CHECKING:
+    from ..core.services import Services
+    from ..tools.registry import SourceRegistry
+
+INLINE_DOCUMENT = 7000  # caracteres: por debajo, el adjunto se lee entero; por encima, se busca en él
+
+
+@dataclass
+class Turn:
+    messages: list[Message]
+    memories: list[dict[str, Any]] = field(default_factory=list)
+    older: list[dict[str, Any]] = field(default_factory=list)  # lo que ya no cabe y conviene resumir
+
+
+def _project_brief(services: Services, project_id: str) -> str:
+    project, health = services.projects.get(project_id), services.projects.health(project_id)
+    s = health["summary"]
+    lines = [
+        f"Proyecto de esta conversación: {project['name']} (id={project_id}, {health['state']}): {s['done']}/{s['total']} tareas hechas, "
+        f"{s['overdue']} vencidas, fecha límite {project['due_date'] or 'sin fijar'}"
+    ]
+    if health["problems"]:
+        lines.append("Problemas: " + "; ".join(one_line(p, 120) for p in health["problems"][:4]))
+    return "\n".join(lines)
+
+
+def _attachments(services: Services, documents: list[dict[str, Any]], sources: SourceRegistry, staged: dict[str, str]) -> str:
+    parts = []
+    for document in documents:
+        where = f" Copia en el espacio de trabajo: {staged[document['id']]}." if document["id"] in staged else ""
+        if document["status"] == "error":
+            parts.append(f"«{document['filename']}» no se pudo leer: {document['error']}.{where}")
+            continue
+        chunks = services.knowledge.chunks(document["id"], 0, 60)
+        text = "\n".join(c["text"] for c in chunks)
+        first = chunks[0] if chunks else {"seq": 0, "page": None, "text": ""}
+        number = sources.add(
+            "document",
+            document["id"],
+            document["title"],
+            str(first["text"]),
+            document_id=document["id"],
+            page=first["page"],
+            seq=first["seq"],
+        )
+        if len(text) <= INLINE_DOCUMENT and document["chunks"] <= 60:
+            parts.append(f"[{number}] Documento adjunto completo «{document['filename']}».{where}\n{text}")
+        else:
+            parts.append(
+                f"[{number}] Documento adjunto «{document['filename']}» ({document['pages'] or '?'} páginas, {document['chunks']} fragmentos).{where} "
+                f'Es largo: usa knowledge_search con document="{document["title"]}" para buscar en él. Empieza así:\n{clip(text, 1500)}'
+            )
+    return "\n\n".join(parts)
+
+
+async def _related(services: Services, text: str) -> str:
+    """Pista barata para que el modelo sepa que hay documentos sobre el tema. La lectura la decide él."""
+    if len(text) < 12:
+        return ""
+    hits = await services.knowledge.search(text, limit=3)
+    strong = [h for h in hits if h["match"] == "ambas" or h["similarity"] >= 0.5]
+    if not strong:
+        return ""
+    titles = "; ".join(dict.fromkeys(cite(h) for h in strong))
+    return f"Documentos del usuario que podrían tratar de esto: {titles}. Si la pregunta va de ellos, consulta knowledge_search antes de responder."
+
+
+async def build(
+    services: Services,
+    conversation: dict[str, Any],
+    history: list[dict[str, Any]],
+    user: dict[str, Any],
+    *,
+    system: str,
+    documents: list[dict[str, Any]],
+    staged: dict[str, str],
+    sources: SourceRegistry,
+    room: int,
+    has_knowledge: bool,
+    extra: str = "",
+) -> Turn:
+    """`room` son los tokens disponibles para historial y contexto."""
+    text = user["content"]
+    memories = [] if conversation["private"] else await services.memory.context(text, conversation["project_id"])
+    now = local_now()
+    context = [f"Hora: {now:%H:%M}."]
+    if extra:
+        context.append(extra)
+    if memories:
+        context.append("Lo que recuerdas del usuario (úsalo solo si viene al caso):\n" + "\n".join(f"- {m['content']}" for m in memories))
+    if conversation["project_id"]:
+        context.append(_project_brief(services, conversation["project_id"]))
+    if documents:
+        context.append(_attachments(services, documents, sources, staged))
+    elif has_knowledge and (hint := await _related(services, text)):
+        context.append(hint)
+    final = Message("user", f"<contexto>\n{chr(10).join(context)}\n</contexto>\n\n{text}")
+
+    opening = system
+    if conversation["summary"]:
+        opening += f"\n\nResumen de la parte anterior de esta conversación:\n{conversation['summary']}"
+    budget = room - estimate_tokens(opening) - estimate_tokens(final.content)
+    recent: list[Message] = []
+    older: list[dict[str, Any]] = []
+    for index, message in enumerate(reversed(history)):
+        content = message["content"]
+        if message["role"] == "user" and (names := [a["filename"] for a in loads(message["meta"], {}).get("attachments", [])]):
+            content = f"[Adjuntó: {', '.join(names)}]\n{content}"
+        cost = estimate_tokens(content) + 6
+        if budget - cost < 0 and index >= 2:
+            older = history[: len(history) - index]
+            break
+        if cost > max(400, budget):
+            content = clip(content, max(1200, budget * 3))
+            cost = estimate_tokens(content)
+        budget -= cost
+        recent.append(Message(message["role"], content))
+    recent.reverse()
+    while recent and recent[0].role == "assistant":
+        recent.pop(0)
+    return Turn([Message("system", opening), *recent, final], memories, older)
