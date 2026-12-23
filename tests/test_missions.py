@@ -447,6 +447,9 @@ def test_quien_programa_prueba_lo_suyo():
     assert joined.tasks[1].deliverable == "app.py y pruebas.md" and "Después: Haz con cuidado: Pruebas" in joined.tasks[1].instructions
     assert joined.summary == "El trabajo se reparte en 3 tareas."
     assert len(plan_shape(team).model_validate(draft).tasks) == 4, "el plan que retocas tú se respeta"
+    for title, tasks in {"Ejecución y prueba del prototipo": 3, "Ejecutar app.py y validarlo": 3, "Verificación del código": 3, "Interfaz y pruebas de la web": 4}.items():
+        draft["tasks"][2] = step(title, "coder", 1, 2, deliverable="pruebas.md")
+        assert len(plan_shape(team, goal="Haz un prototipo").model_validate(draft).tasks) == tasks, title
     draft["tasks"][2] = step("Pruebas del prototipo", "researcher", 2)
     assert len(plan_shape(team, goal="Haz un prototipo").model_validate(draft).tasks) == 4, "que lo pruebe otro sí añade algo"
 

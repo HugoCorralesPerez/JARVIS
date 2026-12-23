@@ -74,7 +74,10 @@ ABOUT_DATA = re.compile(
 MEASURING = re.compile(
     r"(?i)rendimiento|tiempos? de (?:respuesta|ejecuci|carga)|uso de (?:la )?(?:memoria|cpu|recursos)|m[eé]tric|estad[ií]stic|benchmark"
 )
-TESTING = re.compile(r"(?i)^\W*(?:prob|prueb|test|valid|verific|ejecu\w+\s+(?:de\s+)?(?:las\s+)?(?:prueb|test))")
+TESTING = re.compile(
+    r"(?i)^\W*(?:prob|prueb|test|valid|verific|ejecu\w+\s+(?:(?:y|del?|las?|el|los|una?s?|sus)\s+)*"
+    r"(?:prob|prueb|test|valid|verific|prototip|program|script|aplicaci|c[oó]dig|[\w-]+\.(?:py|js|html)\b))"
+)
 DATA = re.compile(r"\.(?:csv|tsv|xlsx|json|db|sqlite)\b")
 # Frases sobre cómo se ha rehecho el plan: a quien tiene que aprobarlo no le dicen nada. «Una aplicación para crear y eliminar
 # tareas» no es una de ellas: tiene que hablar de algo ya hecho («se eliminó la tarea…») o de las reglas del plan.
