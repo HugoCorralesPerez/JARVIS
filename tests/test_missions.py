@@ -5,10 +5,11 @@ import asyncio
 import pytest
 from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
 
+from jarvis.agents.runner import _size
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
 from jarvis.core.settings import PartialProfile
-from jarvis.llm.base import Completion, Message
+from jarvis.llm.base import Completion, Message, ToolCall
 from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
@@ -205,6 +206,24 @@ def test_quien_escribe_archivos_aprovecha_el_sitio_que_sobra(jarvis):
     assert reply(short, write) == 8192 and reply(short, read) == 4096
     assert 4096 < reply(long, write) < 6000, "la conversación no pierde sitio: solo se reparte el que sobra"
     assert reply(short, write, max_tokens=1000) == 2000 and reply(short, write, num_ctx=4096, max_tokens=512) == 1024
+
+
+def test_al_adelgazar_la_conversacion_no_quedan_trozos_que_copiar(jarvis):
+    """Reescribió de memoria un archivo que veía a medias y lo guardó con «[… recortado …]» dentro."""
+    body = "\n".join(f"linea_{n} = {n}" for n in range(400))
+
+    def turn(path, version):
+        calls = [ToolCall("files_write", {"path": path, "content": f"# {version}\n{body}"}), ToolCall("files_list", {})]
+        return [Message("assistant", "", calls), Message("tool", "Creado"), Message("tool", path)]
+
+    talk = [Message("system", "Eres el Programador."), Message("user", "Haz un programa"), *turn("app.py", 1), *turn("test_app.py", 1),
+            *turn("test_app.py", 2), Message("assistant", "", [ToolCall("tests_run", {})]), Message("tool", "Falla una")]
+    for less, whole in ((500, [True, False, True]), (3500, [False, False, True])):
+        fitted = jarvis.runner._fit(talk, _size(talk) - less)
+        written = [c.arguments["content"] for m in fitted for c in m.tool_calls if c.name == "files_write"]
+        assert [body in text for text in written] == whole, "primero lo que ya se ha vuelto a escribir, y luego lo más antiguo"
+        assert written[1] == "[… recortado …] 401 líneas, ya guardadas en test_app.py: para verlas, files_read"
+        assert [len(m.tool_calls) for m in fitted if m.tool_calls] == [2, 2, 2, 1], "ninguna otra petición se pierde"
 
 
 async def test_los_datos_inventados_se_confiesan(jarvis, model):

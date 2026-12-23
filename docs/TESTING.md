@@ -16,7 +16,7 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | Grupo | Archivo | Escenarios |
 |---|---|---|
 | Permisos | `test_permissions.py` | Los niveles 2 y 4 no se pueden automatizar; el permiso vale solo para la acción exacta mostrada; caduca; se niega con motivo; un agente no pasa de su techo |
-| Aislamiento | `test_sandbox.py` | Un programa no puede leer tu carpeta personal, salir a la red, escribir fuera, lanzar otros programas ni agotar la memoria. Avisa de bibliotecas que no están y de páginas con el JavaScript roto |
+| Aislamiento | `test_sandbox.py` | Un programa no puede leer tu carpeta personal, salir a la red, escribir fuera, lanzar otros programas ni agotar la memoria. Avisa de bibliotecas que no están y de páginas con el JavaScript roto. Cada ronda de pruebas empieza de cero y pide las páginas de la web |
 | Memoria | `test_memory.py` | Qué se guarda y qué no, secretos, contradicciones, versiones, caducidad, olvido real, modo privado |
 | Conocimiento | `test_knowledge.py` | Todos los formatos, búsqueda, citas, carpetas, bandeja de entrada, archivos dañados y manipulados |
 | Misiones | `test_missions.py` | Dependencias, correcciones del auditor, cambio de agente, entregas que faltan o no arrancan, límites, pausa, cancelación y **continuar tras un apagón** |

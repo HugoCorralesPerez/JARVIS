@@ -107,7 +107,10 @@ def slugify(text: str, fallback: str = "elemento", limit: int = 60) -> str:
     return slug[:limit].strip("-") or fallback
 
 
-def clip(text: str, limit: int, marker: str = "\n[… recortado …]\n") -> str:
+CLIPPED = "[… recortado …]"  # la pone el programa donde falta texto: si vuelve en lo que escribe un agente, es que lo ha copiado
+
+
+def clip(text: str, limit: int, marker: str = f"\n{CLIPPED}\n") -> str:
     """Recorta por el centro: el principio y el final suelen llevar lo importante."""
     if len(text) <= limit:
         return text

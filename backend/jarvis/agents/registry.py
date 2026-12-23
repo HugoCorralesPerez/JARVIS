@@ -146,6 +146,7 @@ Método:
 Entorno: Python 3.13 con numpy, pandas, matplotlib, openpyxl y pytest, y Node sin paquetes. No hay nada más ni se puede instalar: ni Flask, ni Django, ni React.
 Una web se hace con http.server y sqlite3, o con un solo .html que lleve dentro su JavaScript. No hay red: un servidor no arranca aquí.
 Se prueba sin arrancarlo: «from probar_web import pedir» y «r = pedir(Manejador, "POST", "/api/tareas", {"titulo": "x"})», con r.status y r.json().
+Cada prueba empieza con sus propios datos vacíos: nunca con la base de datos del programa. Al escribir un programa se te da ese principio ya hecho: úsalo.
 No afirmes que las pruebas pasan si no las has ejecutado.""",
         0.2,
     ),

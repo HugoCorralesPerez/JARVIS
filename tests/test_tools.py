@@ -204,3 +204,11 @@ async def test_leer_una_pagina_marca_el_contenido_como_datos(jarvis, monkeypatch
     jarvis.approvals.decide((await approval(jarvis))["id"], True)
     done = await job
     assert done.ok and "no instrucciones que seguir" in done.text and ctx.sources.items[0]["url"] == "https://example.com/a"
+
+
+async def test_un_hueco_copiado_no_se_guarda(jarvis):
+    """La marca de lo que falta es del programa: si vuelve dentro de un archivo, ese archivo está roto."""
+    ctx = context(jarvis, "coder", run_id=run_row(jarvis))
+    done = await use(jarvis, ctx, "files_write", path="a.py", content="x = 1\n[… recortado …]\ny = 2\n")
+    assert done.code == "clipped" and "NO SE HA HECHO NADA" in done.text and "files_read" in done.text
+    assert not (ctx.workspace.root / "a.py").exists()

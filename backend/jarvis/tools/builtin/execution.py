@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
+import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ from ...core.errors import Invalid
 from ...core.util import clip
 from ..registry import MADE_UP, Tool, ToolContext, ToolResult
 from ..sandbox import KIT, WEB_TEST, SandboxResult
+from ..testbed import fresh_copy, starter
 from ..workspace import service_folder, write_file
 
 
@@ -42,9 +45,11 @@ class TestArgs(BaseModel):
     path: str = Field(".", description="Archivo o carpeta de pruebas")
 
 
-async def _launch(ctx: ToolContext, argv: list[str], timeout_s: float) -> tuple[SandboxResult, list[dict[str, Any]]]:
+async def _launch(
+    ctx: ToolContext, argv: list[str], timeout_s: float, cwd: Path | None = None
+) -> tuple[SandboxResult, list[dict[str, Any]]]:
     started = time.time() - 1
-    result = await ctx.services.sandbox.run(argv, ctx.workspace.root, timeout_s=timeout_s, read_folders=ctx.workspace.read_folders)
+    result = await ctx.services.sandbox.run(argv, ctx.workspace.root, timeout_s=timeout_s, read_folders=ctx.workspace.read_folders, cwd=cwd)
     created = ctx.services.artifacts.sweep(
         ctx.workspace.root,
         ctx.workspace.files(),
@@ -116,8 +121,7 @@ async def script_run(ctx: ToolContext, args: ScriptArgs) -> ToolResult:
 
 async def shell_run(ctx: ToolContext, args: ShellArgs) -> ToolResult:
     argv = ctx.services.sandbox.parse(args.command)
-    launched = await _launch(ctx, argv, 60)
-    return _verdict(ctx, *launched) if "pytest" in argv or "--test" in argv else _outcome(ctx, *launched)
+    return await _tests(ctx, argv, 60) if "pytest" in argv or "--test" in argv else _outcome(ctx, *await _launch(ctx, argv, 60))
 
 
 def _count(output: str) -> tuple[int, int]:
@@ -126,6 +130,40 @@ def _count(output: str) -> tuple[int, int]:
     found = re.findall(r"(\d+) (passed|failed|error)", last)
     found = found or [(number, kind) for kind, number in re.findall(r"(?m)^(?:ℹ|#) (pass|fail) (\d+)", output)]
     return sum(int(n) for n, _ in found), sum(int(n) for n, kind in found if not kind.startswith("pass"))
+
+
+_SHARED = re.compile(r"UNIQUE constraint failed|database is locked|table \S+ already exists|assert \d+ == \d+")
+
+
+def _own_data(ctx: ToolContext, output: str) -> str:
+    """Las pruebas se estorban porque usan los mismos datos: se le da escrito cómo empezar cada una con los suyos."""
+    files = [f for f in ctx.workspace.files() if f.suffix == ".py" and f.stat().st_size < 300_000]
+    texts = {f: f.read_text(encoding="utf-8", errors="replace") for f in files[:200]}
+    tests = [text for f, text in texts.items() if f.name.startswith("test_")]
+    if not _SHARED.search(output) or any("tmp_path" in text for text in tests):
+        return ""
+    begins = next((begin for f, text in texts.items() if "tmp_path" in (begin := starter(f, text))), "")
+    return (
+        f"\n\nTus pruebas usan todas los mismos datos y se estorban. Empieza el archivo así y quita lo que ya no haga falta:\n{begins}"
+        if begins
+        else ""
+    )
+
+
+async def _tests(ctx: ToolContext, argv: list[str], timeout_s: float) -> ToolResult:
+    """Cada ronda corre en una copia: lo que escriben las pruebas ni rompe la siguiente ni queda en lo que se entrega."""
+    root = str(ctx.workspace.root)
+    copy = await asyncio.to_thread(fresh_copy, ctx.workspace)
+    try:
+        if copy:
+            argv = [str(copy) + a[len(root) :] if a == root or a.startswith(f"{root}/") else a for a in argv]
+        result, created = await _launch(ctx, argv, timeout_s, copy)
+    finally:
+        if copy:
+            await asyncio.to_thread(shutil.rmtree, copy, ignore_errors=True)
+    if copy:
+        result.stdout, result.stderr = (text.replace(f"{copy}/", "") for text in (result.stdout, result.stderr))
+    return _verdict(ctx, result, created)
 
 
 def _verdict(ctx: ToolContext, result: SandboxResult, created: list[dict[str, Any]]) -> ToolResult:
@@ -140,7 +178,7 @@ def _verdict(ctx: ToolContext, result: SandboxResult, created: list[dict[str, An
         outcome.text += (
             "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "
             "Si la prueba espera algo que el encargo no pide, corrige la prueba. Después vuelve a ejecutarlas."
-        )
+        ) + _own_data(ctx, result.stdout)
     return outcome
 
 
@@ -155,7 +193,7 @@ async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
         argv = [str(sandbox.node), "--test", *map(str, tests[:50])]
     else:
         raise Invalid("No hay pruebas: crea archivos test_*.py (pytest) o *.test.js (Node)")
-    return _verdict(ctx, *await _launch(ctx, argv, 120))
+    return await _tests(ctx, argv, 120)
 
 
 def _code_preview(ctx: ToolContext, args: CodeArgs) -> dict[str, Any]:

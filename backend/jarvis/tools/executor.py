@@ -14,7 +14,7 @@ from ..core.db import Database
 from ..core.errors import BudgetExceeded, JarvisError, RunCancelled, RunPaused, explain
 from ..core.events import EventBus
 from ..core.redact import redact, redact_data
-from ..core.util import clip, dumps, new_id, now_iso
+from ..core.util import CLIPPED, clip, dumps, new_id, now_iso
 from ..llm.base import ToolCall
 from .approvals import ApprovalService, fingerprint
 from .policy import Policy
@@ -56,6 +56,16 @@ class ToolExecutor:
         except ValidationError as error:
             problems = "; ".join(p["message"] for p in explain(error.errors()[:5]))
             return self._reject(call, ctx, tool.level, "error", f"Parámetros no válidos: {problems}", "invalid_args")
+        if CLIPPED in dumps(call.arguments):  # reescribía un archivo de memoria y lo guardaba con el hueco dentro
+            look = "Léelo antes con files_read y e" if "files_read" in ctx.tools else "E"
+            return self._reject(
+                call,
+                ctx,
+                tool.level,
+                "error",
+                f"NO SE HA HECHO NADA: has copiado «{CLIPPED}», una marca que pone el programa donde falta texto. {look}scríbelo completo.",
+                "clipped",
+            )
 
         try:
             level = tool.dynamic_level(ctx, params) if tool.dynamic_level else tool.level

@@ -45,7 +45,7 @@ def _webs(path: Path) -> dict[str, tuple[list[str], list[str]]]:
             }
             odd = sorted({route for _, route in compared if "<" in route or "{" in route})
             pages = sorted({route for name, route in compared if name == "do_GET"} - set(odd))
-            found[item.name] = (["/", *(p for p in pages if p != "/")][:MAX_ROUTES], odd)
+            found[item.name] = ((pages or ["/"])[:MAX_ROUTES], odd)
     return found
 
 

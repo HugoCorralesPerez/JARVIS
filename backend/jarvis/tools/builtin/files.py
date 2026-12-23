@@ -23,7 +23,8 @@ from ...core.util import clip
 from ...knowledge.parsers import extract
 from ..javascript import broken
 from ..registry import Tool, ToolContext, ToolResult
-from ..sandbox import KIT, WEB_TEST
+from ..sandbox import KIT
+from ..testbed import hand_over, starter
 from ..workspace import service_folder, write_file
 
 RICH = {".pdf", ".docx", ".pptx", ".xlsx", ".epub", ".rtf", ".doc", ".odt"}
@@ -287,8 +288,10 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
     lines = args.content.count("\n") + 1
     done = f"{'Actualizado' if existed else 'Creado'} {ctx.workspace.display(path)} ({lines} líneas)"
     warning = _mistakes(path, args.content) or _foreign(ctx, path, args.content) or await _dead_page(ctx, path)
-    if not existed and path.suffix == ".py" and "HTTPRequestHandler" in args.content and "probar_web" not in args.content:
-        warning += f"\n{WEB_TEST}."
+    if not existed and not warning and path.suffix == ".py" and (begins := starter(path, args.content)):
+        why = "Aquí no hay red: un servidor no arranca y se prueba así, sin arrancarlo. " if "probar_web" in begins else ""
+        warning += f"\n{why}Empieza sus pruebas exactamente de este modo, para que cada una tenga sus propios datos:\n{begins}"
+    hand_over(ctx.workspace.root, path, args.content)
     return ToolResult(done + warning, {"artifact": artifact})
 
 
@@ -297,6 +300,7 @@ async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     path = ctx.workspace.existing(args.path)
     _, after = _replaced(path, args)
     artifact = save(ctx, path, after)
+    hand_over(ctx.workspace.root, path, after)
     warning = _mistakes(path, after) or await _dead_page(ctx, path)
     return ToolResult(f"Modificado {ctx.workspace.display(path)}{warning}", {"artifact": artifact})
 

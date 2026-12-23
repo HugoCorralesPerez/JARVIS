@@ -48,6 +48,8 @@ Python 3.13 con numpy, pandas, matplotlib, openpyxl y pytest, y Node sin paquete
 
 Por eso los prototipos salen con lo que trae Python (`http.server` y `sqlite3`) o como una página suelta. Un servidor no puede arrancar ahí dentro, así que las pruebas le entregan las peticiones directamente con `probar_web`. Además, cada vez que se pasan las pruebas, el programa pide por su cuenta las páginas de la web: un prototipo llegó a pasar sus ocho pruebas, todas sobre la base de datos, con la web fallando en cualquier petición. También se comprueba que el JavaScript de cada página se pueda leer. Para verlo funcionar en tu navegador, ejecútalo tú desde la Terminal.
 
+Cada ronda de pruebas corre en una copia desechable de la carpeta. Así, lo que escriben las pruebas ni rompe la ronda siguiente ni acaba en lo que te entregan. Al guardar un programa con datos, el Programador recibe ya escrito el principio de sus pruebas, con los nombres de su código, para que cada una empiece vacía. Si usan `probar_web`, ese archivo se queda al lado y las puedes lanzar tú con `pytest`.
+
 ### Estados
 
 `en cola` → `planificando` → `espera tu visto bueno` → `en marcha` ⇄ `espera tu autorización` → `terminada`, `fallida` o `cancelada`. En cualquier momento, `en pausa`.

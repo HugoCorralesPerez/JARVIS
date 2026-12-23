@@ -18,7 +18,7 @@ from ..core.errors import JarvisError
 from ..core.events import EventBus
 from ..core.redact import redact, redact_data
 from ..core.settings import PartialProfile, SettingsStore
-from ..core.util import WEEKDAYS, clip, dumps, estimate_tokens, local_now, now_iso, one_line, plain
+from ..core.util import CLIPPED, WEEKDAYS, clip, dumps, estimate_tokens, local_now, now_iso, one_line, plain
 from ..llm.base import Message, OnText, ToolCall, ToolSpec
 from ..llm.gateway import NORMAL, ModelGateway
 from ..tools.executor import Outcome, ToolExecutor
@@ -54,6 +54,15 @@ def without_name(text: str) -> str:
 
     clean = "".join(part if i % 2 else _OWN_NAME.sub(drop, part) for i, part in enumerate(_CODE.split(text)))
     return clean if clean[:1] == text[:1] else clean[:1].upper() + clean[1:]
+
+
+def _told(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Un archivo ya escrito no se repite a medias en la conversación: el modelo acababa copiando el trozo, con hueco y todo."""
+    where = f", ya guardadas en {arguments['path']}: para verlas, files_read" if "path" in arguments else ""
+    return {
+        key: f"{CLIPPED} {value.count(chr(10)) + 1} líneas{where}" if isinstance(value, str) and len(value) > 300 else value
+        for key, value in arguments.items()
+    }
 
 
 def _size(messages: list[Message]) -> int:
@@ -339,7 +348,7 @@ class AgentRunner:
 
     @staticmethod
     def _fit(transcript: list[Message], room: int) -> list[Message]:
-        """Ajusta la conversación a la ventana del modelo: primero adelgaza resultados antiguos, luego descarta turnos."""
+        """Ajusta la conversación a la ventana del modelo: primero adelgaza lo antiguo, y solo si no basta descarta turnos."""
         messages = list(transcript)
 
         def total() -> int:
@@ -355,11 +364,14 @@ class AgentRunner:
                     messages[i] = Message("tool", clip(old.content, size), tool_call_id=old.tool_call_id, tool_name=old.tool_name)
                 if total() <= room:
                     return messages
-        for i, message in enumerate(messages):
-            for call in message.tool_calls:
-                if len(dumps(call.arguments)) > 800 and i < len(messages) - 2:
-                    slim = {k: clip(v, 200) if isinstance(v, str) else v for k, v in call.arguments.items()}
-                    messages[i] = Message("assistant", message.content, [ToolCall(call.name, slim, call.id)])
+        latest = {str(c.arguments.get("path")): i for i, m in enumerate(messages) for c in m.tool_calls if c.name == "files_write"}
+        long = [i for i, m in enumerate(messages[:-2]) if any(len(dumps(c.arguments)) > 800 for c in m.tool_calls)]
+        # Antes las versiones de un archivo que ya se ha vuelto a escribir; después, de lo más antiguo a lo más reciente.
+        for i in sorted(long, key=lambda i: all(latest.get(str(c.arguments.get("path")), i) <= i for c in messages[i].tool_calls)):
+            slim = [ToolCall(c.name, _told(c.arguments), c.id) for c in messages[i].tool_calls]
+            messages[i] = Message("assistant", messages[i].content, slim)
+            if total() <= room:
+                return messages
         head = 2 if len(messages) > 1 and messages[0].role == "system" else 1
         while total() > room and len(messages) > head + 3:
             del messages[head]

@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from conftest import call, context, run_row
@@ -319,6 +320,110 @@ async def test_una_web_rota_no_se_esconde_tras_pruebas_que_pasan(ready):
     assert "«/api/tareas/<int:id>» no se cumple nunca" in text and "object has no attribute 'log_address' (línea" in text, "todos los fallos a la vez"
     one = (await ready.executor.execute(call("shell_run", command="pytest test_web.py::test_vacia"), ctx)).text
     assert one.startswith("TODAS LAS PRUEBAS PASAN: 1"), "si se pide una prueba concreta, solo esa"
+
+
+STORE = '''import sqlite3
+
+
+class Almacen:
+    def __init__(self, ruta="tareas.db"):
+        self.conn = sqlite3.connect(ruta)
+        self.conn.execute("CREATE TABLE IF NOT EXISTS tareas (titulo TEXT UNIQUE)")
+
+    def crear(self, titulo):
+        self.conn.execute("INSERT INTO tareas VALUES (?)", (titulo,))
+        self.conn.commit()
+
+    def total(self):
+        return self.conn.execute("SELECT count(*) FROM tareas").fetchone()[0]
+'''
+FUNCTIONS = '''import sqlite3
+from pathlib import Path
+
+RUTA = Path(__file__).parent / "tareas.db"
+siguiente = 1
+
+
+def preparar():
+    with sqlite3.connect(RUTA) as c:
+        c.execute("CREATE TABLE IF NOT EXISTS tareas (titulo TEXT UNIQUE)")
+
+
+def crear(titulo):
+    global siguiente
+    siguiente += 1
+    with sqlite3.connect(RUTA) as c:
+        c.execute("INSERT INTO tareas VALUES (?)", (titulo,))
+
+
+def total():
+    with sqlite3.connect(RUTA) as c:
+        return c.execute("SELECT count(*) FROM tareas").fetchone()[0]
+'''
+WEB_OVER_STORE = '''from http.server import BaseHTTPRequestHandler
+from datos import Almacen
+
+
+class Web(BaseHTTPRequestHandler):
+    db = Almacen()
+
+    def do_GET(self):
+        if self.path == "/api/total":
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(str(self.db.total()).encode())
+'''
+TWICE = "\n\n@pytest.mark.parametrize('vez', [1, 2])\ndef test_cada_vez_vacio(vez{extra}):\n    {use}.crear('pan')\n    assert {use}.total() == 1\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "own", "use", "extra"),
+    [
+        ({"datos.py": STORE}, "return datos.Almacen(ruta=str(tmp_path / \"prueba.db\"))", "base_vacia", ", base_vacia"),
+        ({"tareas.py": FUNCTIONS}, "monkeypatch.setattr(tareas, \"RUTA\", tmp_path / \"prueba.db\")\n    tareas.preparar()\n    monkeypatch.setattr(tareas, \"siguiente\", 1)", "tareas", ""),
+        ({"tareas.py": FUNCTIONS.replace("(RUTA)", '("tareas.db")')}, "monkeypatch.chdir(tmp_path)", "tareas", ""),
+        ({"datos.py": STORE, "web.py": WEB_OVER_STORE}, "monkeypatch.setattr(web.Web, \"db\", datos.Almacen(ruta=str(tmp_path / \"prueba.db\")))", "web.Web.db", ""),
+    ],
+)
+async def test_el_principio_de_las_pruebas_se_da_hecho_y_funciona(ready, files, own, use, extra):
+    ctx = context(ready, run_id=run_row(ready))
+    for path, content in files.items():
+        said = (await ready.executor.execute(call("files_write", path=path, content=content), ctx)).text
+    assert own in said, said
+    begins = said[said.index("import pytest"):]
+    await ready.executor.execute(call("files_write", path="test_todo.py", content=begins + TWICE.format(use=use, extra=extra)), ctx)
+    text = (await ready.executor.execute(call("tests_run"), ctx)).text
+    assert text.startswith("TODAS LAS PRUEBAS PASAN"), begins + text
+
+
+async def test_cada_ronda_de_pruebas_empieza_de_cero(ready):
+    """Lo que dejaba una ronda en la base de datos rompía la siguiente, y acababa en lo que se entregaba."""
+    ctx = context(ready, run_id=run_row(ready))
+    root = ctx.workspace.root
+    (root / "ejemplo.txt").write_text("pan")
+    shared = "from datos import Almacen\n\n\ndef test_crear():\n    a = Almacen()\n    a.crear(open('ejemplo.txt').read())\n    assert a.total() == 1\n"
+    for path, content in {"datos.py": STORE, "test_datos.py": shared}.items():
+        await ready.executor.execute(call("files_write", path=path, content=content), ctx)
+    for order in (call("tests_run"), call("tests_run", path="test_datos.py"), call("shell_run", command="pytest test_datos.py")):
+        said = (await ready.executor.execute(order, ctx)).text
+        assert said.startswith("TODAS LAS PRUEBAS PASAN: 1"), said
+    assert not (root / "tareas.db").exists() and not list((root / ".tmp").glob("pruebas-*"))
+
+    twice = shared + shared.split("\n\n\n")[1].replace("test_crear", "test_otra_vez")
+    await ready.executor.execute(call("files_write", path="test_datos.py", content=twice), ctx)
+    said = (await ready.executor.execute(call("tests_run"), ctx)).text
+    assert "UNIQUE constraint failed" in said and str(root) not in said, "sin rutas de la copia"
+    assert "se estorban" in said and "return datos.Almacen(ruta=" in said
+
+
+async def test_las_pruebas_de_una_web_funcionan_tambien_fuera(ready, tmp_path):
+    ctx = context(ready, run_id=run_row(ready))
+    for path, content in {"web.py": SERVER, "test_web.py": SERVER_TESTS}.items():
+        await ready.executor.execute(call("files_write", path=path, content=content), ctx)
+    beside = ctx.workspace.root / "probar_web.py"
+    assert "Respuesta" in beside.read_text()
+    await ready.executor.execute(call("tests_run"), ctx)
+    assert "probar_web.py" not in [Path(a["path"]).name for a in ready.artifacts.list(run_id=ctx.run_id)], "no es trabajo del agente"
 
 
 async def test_si_tu_proyecto_ya_usa_esa_biblioteca_se_respeta(ready):
