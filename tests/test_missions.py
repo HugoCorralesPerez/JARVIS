@@ -434,6 +434,23 @@ async def test_el_coordinador_cambia_de_agente_cuando_uno_se_atasca(jarvis, mode
     assert any(s["type"] == "decision" and "cambia de agente" in s["title"] for s in jarvis.missions.detail(run["id"])["steps"])
 
 
+def test_quien_programa_prueba_lo_suyo():
+    """El plan del ejemplo daba las pruebas aparte, al mismo agente: otra tarea entera para repetir lo que ya había hecho."""
+    from jarvis.orchestrator.plan import plan_shape
+
+    team = {"researcher": ["document_create"], "coder": ["files_write"]}
+    draft = {**plan(step("Investigar", "researcher"), step("Desarrollo del prototipo", "coder", 1, deliverable="app.py"),
+                    step("Pruebas del prototipo", "coder", 1, 2, deliverable="pruebas.md"), step("Informe", "researcher", 1, 3, deliverable="informe.md")),
+             "summary": "El trabajo se reparte en 4 tareas."}
+    joined = plan_shape(team, goal="Haz un prototipo, pruébalo e informa").model_validate(draft)
+    assert [(t.title, t.depends_on) for t in joined.tasks] == [("Investigar", []), ("Desarrollo del prototipo", [1]), ("Informe", [1, 2])]
+    assert joined.tasks[1].deliverable == "app.py y pruebas.md" and "Después: Haz con cuidado: Pruebas" in joined.tasks[1].instructions
+    assert joined.summary == "El trabajo se reparte en 3 tareas."
+    assert len(plan_shape(team).model_validate(draft).tasks) == 4, "el plan que retocas tú se respeta"
+    draft["tasks"][2] = step("Pruebas del prototipo", "researcher", 2)
+    assert len(plan_shape(team, goal="Haz un prototipo").model_validate(draft).tasks) == 4, "que lo pruebe otro sí añade algo"
+
+
 def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
     """En el ejemplo del encargo, el Analista tenía que medir el rendimiento de un prototipo: no había datos y se los inventaba."""
     from jarvis.orchestrator.plan import plan_shape
@@ -450,6 +467,10 @@ def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
     kept = shape.model_validate(draft)
     assert kept.summary == "Se divide en 3 tareas.", "si insiste, se acepta: vale más ese plan que ninguno"
     assert kept.success_criteria == ["El informe cita la tarea 3"], "no hay tarea 5"
+    draft["summary"] = "Se divide en 4 tareas. Se eliminó la tarea de análisis, respetando la regla de que quien programa prueba. El informe lo integra todo."
+    assert shape.model_validate(draft).summary == "Se divide en 3 tareas. El informe lo integra todo.", "al usuario no le importan los borradores"
+    assert shape.model_validate({**draft, "summary": "Se quitó una tarea"}).summary == "El objetivo se divide en 3 tareas."
+    assert shape.model_validate({**draft, "summary": "Se eliminan los pedidos repetidos."}).summary == "Se eliminan los pedidos repetidos."
     assert plan_shape(team, goal=goal).model_validate({**draft, "tasks": [draft["tasks"][0], report]}), "el informe sí tiene sentido"
     assert plan_shape(team, goal="Desarrolla un prototipo y mide su rendimiento").model_validate(draft)
     draft["tasks"][0]["deliverable"] = "ventas.csv"

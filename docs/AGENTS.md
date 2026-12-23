@@ -28,7 +28,7 @@ Las herramientas exactas de cada uno están en [TOOLS.md](TOOLS.md) y en Agents,
 
 ## Cómo funciona una misión
 
-1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente, crear dependencias circulares ni encargar un archivo a quien no puede escribirlo.
+1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente, crear dependencias circulares ni encargar un archivo a quien no puede escribirlo. Si pone aparte las pruebas de un programa, se juntan con la tarea de quien lo escribe: quien programa prueba lo suyo.
 2. **Tu visto bueno.** Ves el plan antes de empezar. Puedes aprobarlo, editarlo, o rechazarlo con un comentario para que lo rehaga. Se desactiva en Settings → Autonomía.
 3. **Ejecutar.** Las tareas sin dependencias pendientes empiezan. Cada agente trabaja en un espacio común, recibe los resultados que necesita y sabe de qué se encargan los demás, para no hacerlo él.
 4. **Comprobar.** El programa verifica hechos: que el archivo prometido existe, que el código es válido, que las pruebas pasan, que las páginas pueden arrancar, que dice haber creado lo que de verdad creó y que unos datos al azar no se presentan como reales. Un fallo aquí nunca se aprueba.

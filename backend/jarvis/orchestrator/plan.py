@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-from ..core.util import all_required
+from ..core.util import all_required, clip
 from ..tools.python import unknown_names
 from ..tools.registry import MADE_UP
 
@@ -53,12 +53,18 @@ class MissionPlan(BaseModel):
         for number, task in enumerate(self.tasks, 1):
             if wrong := [d for d in task.depends_on if not 1 <= d < number]:
                 raise ValueError(f"La tarea {number} solo puede depender de tareas anteriores, no de {wrong}")
+        self._tidy()
+        return self
+
+    def _tidy(self) -> None:
+        """Lo que el resumen y los criterios dicen de las tareas tiene que coincidir con las que hay."""
+        said = [sentence for sentence in re.split(r"(?<=[.;])\s+", self.summary) if not RECAST.search(sentence)]
+        self.summary = " ".join(said) or f"El objetivo se divide en {len(self.tasks)} tareas."
         self.summary = COUNTED.sub(lambda said: f"{len(self.tasks)} {said[1]}" if len(self.tasks) > 1 else "una sola tarea", self.summary)
         numbers = {c: [int(n) for n in re.findall(r"(?i)\btarea\s+(\d+)", c)] for c in self.success_criteria}
         self.success_criteria = [
             c for c, cited in numbers.items() if all(1 <= n <= len(self.tasks) for n in cited)
         ] or self.success_criteria
-        return self
 
 
 # Medir un programa solo tiene sentido si el objetivo habla de datos o de rendimiento. Si no, los agentes acaban inventando las cifras.
@@ -68,7 +74,10 @@ ABOUT_DATA = re.compile(
 MEASURING = re.compile(
     r"(?i)rendimiento|tiempos? de (?:respuesta|ejecuci|carga)|uso de (?:la )?(?:memoria|cpu|recursos)|m[eé]tric|estad[ií]stic|benchmark"
 )
+TESTING = re.compile(r"(?i)^\W*(?:prob|prueb|test|valid|verific|ejecu\w+\s+(?:de\s+)?(?:las\s+)?(?:prueb|test))")
 DATA = re.compile(r"\.(?:csv|tsv|xlsx|json|db|sqlite)\b")
+# Frases sobre cómo se ha rehecho el plan: a quien tiene que aprobarlo no le dicen nada.
+RECAST = re.compile(r"(?i)\b(?:elimin|suprim|descart|quit|cumpl|respet)\w*\b.*\b(?:tareas?|reglas?)\b")
 COUNTED = re.compile(r"(?i)\b(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho)\s+(tareas?|pasos|fases|etapas)\b")
 
 MAKERS = {
@@ -87,6 +96,23 @@ def writes(name: str, tools: Iterable[str]) -> str:
     return next((t for t in MAKERS.get(Path(name).suffix, ("files_write", "code_run")) if t in own), "")
 
 
+def _joined(tasks: list[MissionTask]) -> list[MissionTask]:
+    """Quien programa prueba lo suyo: si el plan pone aparte las pruebas de su programa, las dos tareas son una."""
+    for number, task in enumerate(tasks, 1):
+        own = max(task.depends_on, default=0)
+        maker = tasks[own - 1]
+        if not own or not (task.agent == maker.agent == "coder" and TESTING.match(task.title)):
+            continue
+        maker.instructions = clip(f"{maker.instructions}\n\nDespués: {task.instructions}", 2500)
+        maker.deliverable = clip(f"{maker.deliverable} y {task.deliverable}", 400)
+        maker.depends_on = sorted({*maker.depends_on, *(d for d in task.depends_on if d != own)})
+        rest = [t for t in tasks if t is not task]
+        for t in rest:
+            t.depends_on = sorted({own if d == number else d - (d > number) for d in t.depends_on})
+        return _joined(rest)
+    return tasks
+
+
 def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), goal: str = "") -> type[MissionPlan]:
     """El mismo plan, pero solo admite agentes que existen y pueden hacerlo, y tiene que entregar los archivos que se pidieron por su nombre.
 
@@ -99,6 +125,9 @@ def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), g
     class Plan(MissionPlan):
         @model_validator(mode="after")
         def _delivers(self) -> Plan:
+            if goal:  # si el plan lo escribes tú, se queda como lo has escrito
+                self.tasks = _joined(self.tasks)
+                self._tidy()
             promised = {Path(name).name for t in self.tasks for name in expected_files(t.deliverable)}
             if missing := [name for name in files if Path(name).name not in promised]:
                 raise ValueError(f"Se ha pedido {' y '.join(missing)}: tiene que ser el «deliverable» de la tarea que lo escribe")
