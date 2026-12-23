@@ -435,11 +435,13 @@ class MissionService:
             self._place.clear()
             await control.guard(self._place.wait())
         self._working.add(run_id)
+        self._s.awake.hold(run_id)
         if before:
             self._set(run_id, before)
 
     def _leave(self, run_id: str) -> None:
         self._working.discard(run_id)
+        self._s.awake.release(run_id)
         self._place.set()
 
     def _busy(self, run_id: str) -> bool:

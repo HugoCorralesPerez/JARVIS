@@ -596,6 +596,21 @@ async def test_si_el_modelo_cae_la_mision_queda_en_pausa_no_perdida(jarvis, mode
     assert (await finish(jarvis, run["id"]))["status"] == "completed"
 
 
+async def test_mantiene_despierto_el_mac_solo_mientras_trabaja(jarvis, model, monkeypatch):
+    """Esperar tu permiso toda la noche no es motivo para gastar la batería."""
+    monkeypatch.setattr("jarvis.core.awake.running_out", lambda: False)
+    jarvis.awake._enabled = True
+    working = []
+    model.wants(PLAN_FIELD, lambda r: working.append(jarvis.awake.active) or plan(step("Calcular", "coder")))
+    model.on("Eres el Programador", call("code_run", code="print(6 * 7)"), lambda r: working.append(jarvis.awake.active) or "El resultado es 42.")
+    run = jarvis.missions.create("Calcula un producto")["id"]
+    ask = await approval(jarvis)
+    await until(lambda: not jarvis.awake.active, what="que el Mac pueda dormirse")
+    jarvis.approvals.decide(ask["id"], True)
+    assert (await finish(jarvis, run, 60))["status"] == "completed"
+    assert working == [True, True] and not jarvis.awake.active
+
+
 async def test_autorizar_para_toda_la_mision_y_estado_visible(jarvis, model):
     model.wants(PLAN_FIELD, plan(step("Calcular", "coder")))
     model.on("Eres el Programador", call("code_run", code="print(6 * 7)"), call("code_run", code="print(6 * 8)"), "Los resultados son 42 y 48, calculados.")

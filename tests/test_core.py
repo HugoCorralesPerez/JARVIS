@@ -1,9 +1,12 @@
 """Núcleo: base de datos, ajustes, censura de secretos y sucesos."""
 
 import sqlite3
+import subprocess
+from types import SimpleNamespace
 
 import pytest
 
+from jarvis.core import awake
 from jarvis.core.db import Database
 from jarvis.core.errors import Invalid
 from jarvis.core.redact import find_secrets, is_sensitive, redact, redact_data
@@ -62,6 +65,38 @@ def test_ajustes_se_validan_y_persisten(jarvis):
 def test_ningun_ajuste_puede_quitar_la_confirmacion_en_niveles_criticos(jarvis, level):
     with pytest.raises(Invalid, match="siempre exige confirmación"):
         jarvis.settings.update("permissions", {"levels": {level: "auto"}})
+
+
+def battery(monkeypatch, percent: int, plugged: bool) -> None:
+    monkeypatch.setattr(awake.psutil, "sensors_battery", lambda: SimpleNamespace(percent=percent, power_plugged=plugged))
+
+
+def test_el_mac_no_se_duerme_mientras_hay_trabajo(jarvis, monkeypatch):
+    """Una misión lanzada antes de irte se quedaba a medias en cuanto el Mac se dormía."""
+    battery(monkeypatch, 80, False)
+    keeper = awake.Awake(jarvis.settings)
+    with keeper.during("una"):
+        with keeper.during("otra"):
+            process = keeper._process
+        assert keeper.active and keeper._process is process, "queda un trabajo, y con un solo programa basta"
+        held = subprocess.run(["/usr/bin/pmset", "-g", "assertions"], capture_output=True, text=True).stdout
+        assert any(f"pid {process.pid}(" in line and "PreventUserIdleSystemSleep" in line for line in held.splitlines()), held
+    assert not keeper.active and process.poll() is not None, "al terminar no queda nada suelto"
+    jarvis.settings.update("autonomy", {"keep_awake": False})
+    with keeper.during("una"):
+        assert not keeper.active
+
+
+@pytest.mark.parametrize(("percent", "plugged", "holds"), [(10, False, False), (10, True, True), (20, False, True)])
+def test_con_poca_bateria_manda_la_bateria(jarvis, monkeypatch, percent, plugged, holds):
+    battery(monkeypatch, 80, False)
+    keeper = awake.Awake(jarvis.settings)
+    keeper.hold("misión")
+    battery(monkeypatch, percent, plugged)
+    keeper.hold("misión")  # cada paso de una misión lo vuelve a pedir
+    assert keeper.active is holds
+    keeper.close()
+    assert not keeper.active
 
 
 def test_un_ajuste_corrupto_no_impide_arrancar(jarvis):

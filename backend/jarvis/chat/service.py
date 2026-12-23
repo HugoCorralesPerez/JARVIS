@@ -336,7 +336,9 @@ class ChatService:
 
         def on_wait(active: bool) -> None:
             self._set_run(run_id, "waiting_approval" if active else "running")
+            (self._s.awake.release if active else self._s.awake.hold)(run_id)
 
+        self._s.awake.hold(run_id)
         try:
             documents = await self._ready([a["id"] for a in user["meta"].get("attachments", [])], control)
             workspace = self._workspace(conversation)
@@ -404,6 +406,7 @@ class ChatService:
             log.exception("Fallo al responder")
             status, text, error_text = "error", buffer.strip(), f"Error interno: {type(error).__name__}"
         finally:
+            self._s.awake.release(run_id)
             self._controls.pop(run_id, None)
             self._jobs.pop(run_id, None)
         text = sources.clean(without_name(text))

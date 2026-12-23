@@ -157,6 +157,21 @@ async def test_pedir_permiso_desde_el_chat(jarvis, model):
         jarvis.memory.get(saved)
 
 
+async def test_el_chat_tampoco_deja_dormirse_al_mac_mientras_contesta(jarvis, model, monkeypatch):
+    monkeypatch.setattr("jarvis.core.awake.running_out", lambda: False)
+    jarvis.awake._enabled = True
+    saved = (await jarvis.memory.remember("El usuario odia los lunes"))["memory"]["id"]
+    working = []
+    model.on("Eres JARVIS", call("memory_forget", memory_id=saved), lambda r: working.append(jarvis.awake.active) or "Olvidado.")
+    chat = jarvis.chat.create()["id"]
+    sent = jarvis.chat.send(chat, "Olvida lo de los lunes")
+    ask = await approval(jarvis)
+    await until(lambda: not jarvis.awake.active, what="que el Mac pueda dormirse")
+    jarvis.approvals.decide(ask["id"], True)
+    await jarvis.chat.wait(sent["run_id"])
+    assert working == [True] and not jarvis.awake.active
+
+
 async def test_mision_lanzada_desde_el_chat_vuelve_al_chat(jarvis, model):
     jarvis.settings.update("autonomy", {"review_plan": False})
     model.on("Eres JARVIS", call("mission_start", goal="Preparar un resumen completo del sector"), "Misión en marcha.")

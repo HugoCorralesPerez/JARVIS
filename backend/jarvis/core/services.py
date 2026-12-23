@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from ..tools.registry import ToolRegistry
     from ..tools.sandbox import Sandbox
     from ..voice.service import VoiceService
+    from .awake import Awake
     from .config import Config
     from .db import Database
     from .events import EventBus
@@ -41,6 +42,7 @@ class Services:
     bus: EventBus
     settings: SettingsStore
     notifier: Notifier
+    awake: Awake
     vectors: VectorIndex
     models: ModelGateway
     runtime: OllamaRuntime | None

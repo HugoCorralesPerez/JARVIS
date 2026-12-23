@@ -230,5 +230,5 @@ Secciones de `PATCH /api/settings/{section}`.
 | `permissions` | `levels`: objeto; `tools`: objeto; `read_folders`: lista de texto; `approval_hours`: entero 1–168 |
 | `integrations` | `web`: sí/no; `web_sources`: lista de `wikipedia` · `arxiv` · `github` · `stackexchange` · `hackernews`; `searxng_url`: texto; `external_models`: sí/no; `external_daily_tokens`: entero |
 | `voice` | `microphone`: sí/no; `voice`: texto; `rate`: entero 90–360; `language`: texto; `speak_replies`: sí/no |
-| `autonomy` | `review_plan`: sí/no; `audit_tasks`: sí/no; `max_parallel`: entero 1–4; `max_attempts`: entero 1–4; `max_minutes`: entero 1–480; `max_llm_calls`: entero 4–1000; `max_tool_calls`: entero 4–2000; `max_tokens`: entero 5000–10000000; `resume_on_start`: sí/no |
+| `autonomy` | `review_plan`: sí/no; `audit_tasks`: sí/no; `max_parallel`: entero 1–4; `max_attempts`: entero 1–4; `max_minutes`: entero 1–480; `max_llm_calls`: entero 4–1000; `max_tool_calls`: entero 4–2000; `max_tokens`: entero 5000–10000000; `resume_on_start`: sí/no; `keep_awake`: sí/no |
 | `dashboard` | `panels`: lista de objeto |

@@ -10,6 +10,7 @@ from typing import Any
 
 import psutil
 
+from ..core.awake import Awake
 from ..core.config import Config
 from ..core.errors import Conflict, Invalid, JarvisError
 from ..core.events import EventBus
@@ -50,8 +51,9 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?(?::[A-Za-z0-
 
 
 class ModelLibrary:
-    def __init__(self, config: Config, bus: EventBus, notifier: Notifier):
+    def __init__(self, config: Config, bus: EventBus, notifier: Notifier, awake: Awake):
         self._bus = bus
+        self._awake = awake
         self._notifier = notifier
         self._folder = config.runtime_dir / "models"
         self._download = ModelDownload(self._folder)
@@ -100,7 +102,8 @@ class ModelLibrary:
                 self._bus.emit("model.progress", persist=False, data=dict(self.progress[name]))
 
         try:
-            await self._download.pull(name, report)
+            with self._awake.during(f"descarga:{name}"):
+                await self._download.pull(name, report)
             self.progress.pop(name)
             self._bus.emit("model.downloaded", f"Modelo listo: {name}", data={"model": name})
             self._notifier.send("Modelo listo", name, level="success", link="/settings?section=models")

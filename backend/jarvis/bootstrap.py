@@ -13,6 +13,7 @@ from .agents.registry import AgentRegistry
 from .agents.runner import AgentRunner
 from .automations.engine import AutomationEngine
 from .chat.service import ChatService
+from .core.awake import Awake
 from .core.config import Config
 from .core.db import Database
 from .core.errors import JarvisError
@@ -64,6 +65,7 @@ def build(config: Config, providers: dict[str, Provider] | None = None) -> Servi
     models = ModelGateway(db, bus, settings, providers)
     vectors = VectorIndex(db)
     notifier = Notifier(db, bus, settings)
+    awake = Awake(settings, enabled=config.background_jobs)
     approvals = ApprovalService(db, bus, settings, notifier)
     tools = ToolRegistry()
     register_all(tools)
@@ -76,11 +78,12 @@ def build(config: Config, providers: dict[str, Provider] | None = None) -> Servi
         bus=bus,
         settings=settings,
         notifier=notifier,
+        awake=awake,
         vectors=vectors,
         models=models,
         runtime=runtime,
         memory=MemoryService(db, bus, settings, models, vectors),
-        knowledge=KnowledgeService(config, db, bus, models, vectors),
+        knowledge=KnowledgeService(config, db, bus, models, vectors, awake),
         projects=ProjectService(config, db, bus, models),
         artifacts=ArtifactStore(config, db, bus),
         approvals=approvals,
@@ -90,7 +93,7 @@ def build(config: Config, providers: dict[str, Provider] | None = None) -> Servi
         agents=agents,
         runner=AgentRunner(db, bus, settings, models, agents, tools, executor),
         voice=VoiceService(config, db, bus, settings),
-        library=ModelLibrary(config, bus, notifier),
+        library=ModelLibrary(config, bus, notifier, awake),
     )
     services.missions = MissionService(services)
     services.chat = ChatService(services)
@@ -147,6 +150,7 @@ class Lifecycle:
             await provider.close()
         if s.runtime:
             await s.runtime.stop()
+        s.awake.close()
         s.db.close()
 
     @staticmethod

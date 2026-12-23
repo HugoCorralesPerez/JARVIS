@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from ..core.awake import Awake
 from ..core.config import Config
 from ..core.db import Database, Row
 from ..core.errors import Invalid, JarvisError, NotFound
@@ -46,12 +47,13 @@ def safe_filename(name: str) -> str:
 
 
 class KnowledgeService:
-    def __init__(self, config: Config, db: Database, bus: EventBus, models: ModelGateway, vectors: VectorIndex):
+    def __init__(self, config: Config, db: Database, bus: EventBus, models: ModelGateway, vectors: VectorIndex, awake: Awake):
         self._config = config
         self._db = db
         self._bus = bus
         self._models = models
         self._vectors = vectors
+        self._awake = awake
         self._queue: asyncio.Queue[tuple[str, tuple[str, ...]]] = asyncio.Queue()
         self._inbox_seen: dict[Path, tuple[int, float]] = {}
 
@@ -137,7 +139,8 @@ class KnowledgeService:
             document_id, chain = await self._queue.get()
             CHAIN.set(chain)
             try:
-                await self.index(document_id)
+                with self._awake.during("documentos"):
+                    await self.index(document_id)
             except asyncio.CancelledError:
                 raise
             except Exception:

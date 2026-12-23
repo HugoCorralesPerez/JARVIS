@@ -606,6 +606,7 @@ export interface Settings {
     max_tool_calls: number
     max_tokens: number
     resume_on_start: boolean
+    keep_awake: boolean
   }
   dashboard: { panels: { id: string; span: number; hidden: boolean }[] }
   _info: { levels: { level: number; name: string; always_ask: boolean }[]; external_configured: boolean; external_host: string; data_dir: string; port: number }

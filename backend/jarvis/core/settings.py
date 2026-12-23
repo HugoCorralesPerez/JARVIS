@@ -126,6 +126,7 @@ class Autonomy(Section):
     max_tool_calls: int = Field(120, ge=4, le=2000)
     max_tokens: int = Field(1_000_000, ge=5_000, le=10_000_000)
     resume_on_start: bool = False
+    keep_awake: bool = Field(True, description="Evitar que el Mac se duerma mientras hay un trabajo en marcha, salvo con poca batería")
 
 
 class Panel(Section):

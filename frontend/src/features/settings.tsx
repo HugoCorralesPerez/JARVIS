@@ -128,6 +128,9 @@ function Autonomy({ s }: { s: Settings }) {
         <Setting title="Retomar al abrir JARVIS" hint="Si se cerró a medias, sigue donde estaba. Desactivado, lo deja en pausa hasta que tú decidas.">
           <Switch checked={a.resume_on_start} label="Retomar al abrir JARVIS" onChange={(resume_on_start) => set({ resume_on_start })} />
         </Setting>
+        <Setting title="Mantener el Mac despierto" hint="Solo mientras hay un trabajo en marcha. Con menos de un 20 % de batería y sin enchufar, o si cierras la tapa, se duerme y el trabajo sigue al despertar.">
+          <Switch checked={a.keep_awake} label="Mantener el Mac despierto" onChange={(keep_awake) => set({ keep_awake })} />
+        </Setting>
       </Panel>
       <Panel title="Límites de cada trabajo">
         <p className="soft" style={{ marginBottom: 6, maxWidth: '68ch' }}>
