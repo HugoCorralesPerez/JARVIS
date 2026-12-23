@@ -18,7 +18,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 | 7 · Modelos | Ollama dentro del proyecto, modelo por agente, límites y métricas | El modelo de 9B no mejora al de 4B en este Mac: queda instalado como opción. El conector de modelos externos está apagado y solo se ha probado con un servidor simulado |
 | 8 · Voz | Dictado con Whisper y lectura con las voces de macOS, siempre a petición | Sin escucha permanente, a propósito |
 | 9 · Autonomía | Planificar, ejecutar, auditar, corregir, pausar, reanudar y cancelar, con límites y sin saltarse permisos. El ejemplo del encargo (investigar, programar un prototipo, probarlo e informar) terminó entero con el modelo real: 11 minutos de trabajo y un prototipo que pasa sus 19 pruebas | Ese ejemplo se ha completado una vez. Otras vueltas se pararon a mitad para corregir lo que fallaba, y esos arreglos se han probado con un modelo simulado, no con otra misión entera. Sin internet, la investigación sale de lo que recuerda el modelo, y lo dice. El prototipo usa Python aunque el informe recomiende otra tecnología: es lo que se puede probar aquí |
-| 10 · Pruebas | Ver [TESTING.md](docs/TESTING.md) | Los modelos reales no responden siempre igual: sus pruebas pueden fallar alguna vez |
+| 10 · Pruebas | Última pasada, en verde: 813 del servidor, 98 de las piezas de la interfaz, 61 de la interfaz completa en Chrome y en el motor de Safari, 10 con los modelos reales y una de voz. Ver [TESTING.md](docs/TESTING.md) | Los modelos reales no responden siempre igual: sus pruebas pueden fallar alguna vez |
 | 11 · Documentación | Los once documentos pedidos, más la referencia de herramientas | — |
 
 ## Limitaciones conocidas

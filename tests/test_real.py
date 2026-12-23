@@ -158,7 +158,8 @@ async def test_crea_un_recordatorio_en_la_fecha_que_le_dices(real, chat_model):
 
 async def test_no_promete_avisar_sin_saber_la_hora(real, chat_model):
     answer = await ask(real, "Recuérdame comprar arcilla")
-    assert not real.automations.list() and "?" in answer["content"] and "hora" in answer["content"].lower(), answer["content"]
+    said = answer["content"].lower()  # «¿a qué hora?» o «dime la hora»: lo que importa es que la pida y no cree nada
+    assert not real.automations.list() and "hora" in said and re.search(r"\?|\b(?:dime|ind[ií]ca(?:me|lo)|necesito)\b", said), answer["content"]
 
 
 async def test_de_una_frase_a_una_automatizacion(real, chat_model):
