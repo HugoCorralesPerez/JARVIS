@@ -51,8 +51,8 @@ async def test_mision_completa_con_archivos_reales_y_mensajes_entre_agentes(jarv
     brief = next(m["content"] for m in detail["messages"] if m["to_agent"] == "strategist")
     assert "tres datos relevantes" in brief, "el resultado de la primera tarea debe llegar a la segunda"
     first = next(m["content"] for m in detail["messages"] if m["to_agent"] == "researcher")
-    assert "DE ESTO SE ENCARGAN OTROS (no lo hagas tú)\n- Escribir informe: informe.md (strategist)" in first, "si no lo sabe, se adelanta"
-    assert "SE ENCARGAN OTROS" not in brief, "lo que ya está hecho no es de otros: es su material"
+    assert "OTRAS TAREAS DEL PLAN (no las hagas en esta)\n- Escribir informe: informe.md (strategist)" in first, "si no lo sabe, se adelanta"
+    assert "OTRAS TAREAS" not in brief, "lo que ya está hecho no es de otros: es su material"
     assert jarvis.db.one("SELECT 1 AS yes FROM events WHERE type = 'run.completed'")
 
 

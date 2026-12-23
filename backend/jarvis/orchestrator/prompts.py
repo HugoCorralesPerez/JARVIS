@@ -98,7 +98,7 @@ def assignment(
         parts.append(f"RESULTADO ESPERADO\n{task['deliverable']}")
     if others:
         parts.append(
-            "DE ESTO SE ENCARGAN OTROS (no lo hagas tú)\n"
+            "OTRAS TAREAS DEL PLAN (no las hagas en esta)\n"
             + "\n".join(f"- {o['title']}{f': {clip(o["deliverable"], 160)}' if o['deliverable'] else ''} ({o['agent_id']})" for o in others)
         )
     if inputs:
