@@ -12,7 +12,7 @@ from ...core.errors import Invalid
 from ..charts import Chart, Series, render
 from ..datasets import Dataset, table_text
 from ..documents import to_docx, to_html
-from ..registry import Tool, ToolContext, ToolResult
+from ..registry import NO_SOURCES, Tool, ToolContext, ToolResult
 from .files import save, write_level
 
 
@@ -99,16 +99,27 @@ async def data_chart(ctx: ToolContext, args: ChartArgs) -> ToolResult:
     )
 
 
+def _text(ctx: ToolContext, args: DocumentArgs) -> str:
+    """Lo que se guarda. Si se investigó sin fuentes, el documento lo dice, se acuerde el modelo o no."""
+    markdown = args.markdown.strip()
+    if NO_SOURCES in markdown or not ctx.unsourced():
+        return markdown
+    why = "" if ctx.services.settings.integrations.web else " Internet está apagado y no se ha usado ningún documento tuyo."
+    note = f"> {NO_SOURCES}{why} Lo que sigue es conocimiento general del modelo: compruébalo antes de decidir con ello."
+    first, _, rest = markdown.partition("\n")
+    return f"{first}\n\n{note}\n\n{rest.strip()}" if first.startswith("# ") else f"{note}\n\n{markdown}"
+
+
 async def document_create(ctx: ToolContext, args: DocumentArgs) -> ToolResult:
     path = ctx.workspace.resolve(args.path, write=True)
-    suffix = path.suffix.lower()
+    suffix, markdown = path.suffix.lower(), _text(ctx, args)
     content: str | bytes
     if suffix == ".docx":
-        content = await asyncio.to_thread(to_docx, args.title, args.markdown, ctx.workspace.root)
+        content = await asyncio.to_thread(to_docx, args.title, markdown, ctx.workspace.root)
     elif suffix == ".html":
-        content = to_html(args.title, args.markdown, ctx.workspace.root)
+        content = to_html(args.title, markdown, ctx.workspace.root)
     elif suffix == ".md":
-        content = args.markdown if args.markdown.lstrip().startswith("#") else f"# {args.title}\n\n{args.markdown}"
+        content = markdown if markdown.startswith("#") else f"# {args.title}\n\n{markdown}"
     else:
         raise Invalid("El documento debe terminar en .md, .docx o .html")
     artifact = save(ctx, path, content, args.title)
@@ -119,7 +130,7 @@ def _document_preview(ctx: ToolContext, args: DocumentArgs) -> dict[str, Any]:
     path = ctx.workspace.resolve(args.path, write=True)
     verb = "Sobrescribir" if path.exists() else "Crear"
     before = {"size": path.stat().st_size, "modified": path.stat().st_mtime} if path.exists() else {}
-    return {"title": f"{verb} {ctx.workspace.display(path)}", "content": args.markdown[:8000], **before}
+    return {"title": f"{verb} {ctx.workspace.display(path)}", "content": _text(ctx, args)[:8000], **before}
 
 
 def _chart_level(ctx: ToolContext, args: ChartArgs) -> int:

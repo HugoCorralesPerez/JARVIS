@@ -39,6 +39,19 @@ test('una misión completa: plan, cambios, permiso, archivo y auditoría', async
   await expect(page.locator('main')).toContainText('da el visto bueno')
 })
 
+test('si hay que investigar con internet apagado, lo dice antes de aprobar', async ({ page }) => {
+  const id = await launch(page, 'Investiga qué plataforma conviene')
+  const card = page.getByRole('article', { name: /^Permiso:/ })
+  await expect(card).toContainText('Internet está apagado: Investigador solo podrá usar tus documentos')
+  await card.getByRole('link', { name: 'actívalo' }).click()
+  await page.getByRole('switch', { name: 'Permitir consultas a internet' }).click()
+  await expect(said(page, 'Internet permitido')).toBeVisible()
+  await page.goto(`/activity/${id}`)
+  await expect(card.getByRole('button', { name: 'Aprobar plan' })).toBeVisible()
+  await expect(card).not.toContainText('Internet está apagado')
+  await page.request.patch('/api/settings/integrations', { data: { web: false } })
+})
+
 test('pausar detiene de verdad y reanudar sigue donde estaba', async ({ page }) => {
   const id = await launch(page, 'Resume mis documentos y calcula las cifras', { plan: false })
   const permit = page.getByRole('article', { name: /^Permiso:/ })

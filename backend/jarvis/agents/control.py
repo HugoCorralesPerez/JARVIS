@@ -49,6 +49,7 @@ class RunControl:
         self.limits = limits
         self.usage = usage or Usage()
         self._on_usage = on_usage
+        self.turn: Callable[[], Awaitable[None]] | None = None  # espera su sitio entre las que trabajan a la vez
         self._hold = asyncio.Event()
         self._kill = asyncio.Event()
 
@@ -84,6 +85,8 @@ class RunControl:
         if over := self.exhausted():
             detail = ", ".join(f"{getattr(self.limits, name):g} {LABELS[name]}" for name in over)
             raise BudgetExceeded(f"Se ha alcanzado el límite de {detail}", details=asdict(self.usage))
+        if self.turn:
+            await self.turn()
 
     async def guard(self, work: Awaitable[T], interruptible: Callable[[], bool] = lambda: True) -> T:
         """Espera un trabajo largo sin dejar de atender órdenes.

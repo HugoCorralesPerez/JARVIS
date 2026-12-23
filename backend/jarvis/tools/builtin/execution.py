@@ -102,8 +102,13 @@ async def tests_run(ctx: ToolContext, args: TestArgs) -> ToolResult:
     else:
         raise Invalid("No hay pruebas: crea archivos test_*.py (pytest) o *.test.js (Node)")
     result, created = await _launch(ctx, argv, 120)
-    verdict = "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN"
-    return _outcome(result, created, verdict)
+    outcome = _outcome(result, created, "TODAS LAS PRUEBAS PASAN" if result.ok else "HAY PRUEBAS QUE FALLAN")
+    if not result.ok:  # un modelo pequeño ve que la prueba está mal y, aun así, la deja fallando
+        outcome.text += (
+            "\n\nMira en cada una qué está mal. Si el código no hace lo que pide el encargo, corrige el código. "
+            "Si la prueba espera algo que el encargo no pide, corrige la prueba. Después vuelve a ejecutarlas."
+        )
+    return outcome
 
 
 def _code_preview(ctx: ToolContext, args: CodeArgs) -> dict[str, Any]:

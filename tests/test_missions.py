@@ -7,6 +7,7 @@ from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
 
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
+from jarvis.projects.service import ProjectIn
 
 REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
 
@@ -47,6 +48,42 @@ async def test_mision_completa_con_archivos_reales_y_mensajes_entre_agentes(jarv
     brief = next(m["content"] for m in detail["messages"] if m["to_agent"] == "strategist")
     assert "tres datos relevantes" in brief, "el resultado de la primera tarea debe llegar a la segunda"
     assert jarvis.db.one("SELECT 1 AS yes FROM events WHERE type = 'run.completed'")
+
+
+async def test_una_investigacion_sin_fuentes_lo_dice_aunque_el_modelo_lo_calle(jarvis, model):
+    """El ejemplo del propio encargo («investiga las mejores tecnologías…») con internet apagado: todo salía de la cabeza del modelo."""
+    model.wants(PLAN_FIELD, plan(step("Comparar", "researcher", deliverable="comparativa.md"), step("Programar", "coder", 1)))
+    model.on("Eres el Investigador", call("knowledge_search", query="bases de datos"),
+             call("document_create", path="comparativa.md", title="Comparativa", markdown="# Comparativa\n\nLa A aguanta 50.000 registros."),
+             call("files_read", path="comparativa.md"), "La mejor es la A.")
+    model.on("Eres el Programador", "Hecho con la A, como pedía la comparativa.")
+    model.on("Eres JARVIS. Tu equipo ha terminado", "La mejor es la A.")
+    run = await finish(jarvis, jarvis.missions.create("Investiga qué base de datos conviene y haz un prototipo")["id"])
+    document = jarvis.artifacts.file(jarvis.missions.detail(run["id"])["artifacts"][0]["id"]).read_text()
+    assert document.startswith("# Comparativa\n\n> **Sin fuentes consultadas.** Internet está apagado") and document.endswith("50.000 registros.")
+    assert run["result"].startswith("La mejor es la A.") and run["result"].count("Sin fuentes consultadas") == 1
+    assert "Settings → Integraciones" in run["result"]
+    asked = [r.messages[-1].content for r in model.requests if r.schema and AUDIT_FIELD in r.schema["properties"]]
+    assert ["No pidas fuentes" in text for text in asked] == [True, False, True], "al auditor no se le ocurre exigir lo que no hay"
+    assert any("Tampoco hay internet" in m.content for r in model.requests for m in r.messages if m.role == "tool")
+
+
+@pytest.mark.parametrize("how", ["documento", "archivo del proyecto"])
+async def test_si_ha_consultado_algo_no_hay_aviso(jarvis, model, how):
+    project = jarvis.projects.create(ProjectIn(name="Base de datos"))
+    if how == "documento":
+        document = jarvis.knowledge.add("bases.md", b"# Bases de datos\n\nLa A aguanta 50.000 registros.", origin="user")
+        await jarvis.knowledge.index(document["id"])
+        look = call("knowledge_search", query="bases de datos registros")
+    else:
+        (jarvis.projects.workspace(project["id"]) / "bases.txt").write_text("La A aguanta 50.000 registros.")
+        look = call("files_read", path="bases.txt")
+    model.wants(PLAN_FIELD, plan(step("Comparar", "researcher", deliverable="comparativa.md")))
+    model.on("Eres el Investigador", look, call("document_create", path="comparativa.md", title="Comparativa", markdown="La A aguanta 50.000 registros [1]."),
+             "La mejor es la A.")
+    run = await finish(jarvis, jarvis.missions.create("Investiga qué base de datos conviene", project_id=project["id"])["id"])
+    text = jarvis.artifacts.file(next(a for a in jarvis.artifacts.list(run_id=run["id"]) if a["path"].endswith("comparativa.md"))["id"]).read_text()
+    assert run["status"] == "completed" and "Sin fuentes" not in run["result"] + text
 
 
 async def test_el_auditor_obliga_a_corregir(jarvis, model):
@@ -299,6 +336,53 @@ async def test_autorizar_para_toda_la_mision_y_estado_visible(jarvis, model):
     assert done["status"] == "completed" and not jarvis.approvals.list("pending")
     outputs = [r["result"] for r in jarvis.db.all("SELECT result FROM tool_calls WHERE run_id = ? ORDER BY rowid", (run["id"],))]
     assert "42" in outputs[0] and "48" in outputs[1]
+
+
+@pytest.mark.parametrize("why", ["plan", "permiso"])
+async def test_las_que_esperan_tu_respuesta_no_frenan_a_las_demas(jarvis, model, why):
+    """Dos misiones a la espera de permiso dejaban «En cola» a todas las siguientes."""
+    model.wants(PLAN_FIELD, plan(step("Calcular", "coder" if why == "permiso" else "analyst")))
+    model.on("Eres el Programador", call("code_run", code="print(6 * 7)"))
+    model.on(lambda r: not r.schema and r.messages[-1].role == "tool", "El resultado es 42.")
+    model.on("Eres el Analista", "El resultado es 42.")
+    waiting = [jarvis.missions.create(f"Cuenta {n}", options={"review_plan": why == "plan"})["id"] for n in (1, 2)]
+    await until(lambda: len(jarvis.approvals.list()) == 2, what="las dos peticiones")
+    model.wants(PLAN_FIELD, plan(step("Resumir", "analyst")))
+    model.on("Eres el Analista", "Este es el resumen.")
+    other = await finish(jarvis, jarvis.missions.create("Resume esto")["id"])
+    assert other["status"] == "completed" and "resumen" in other["result"]
+    for ask in jarvis.approvals.list():
+        jarvis.approvals.decide(ask["id"], True)
+    assert [(await finish(jarvis, run))["status"] for run in waiting] == ["completed", "completed"]
+
+
+async def test_si_ya_hay_dos_trabajando_la_siguiente_dice_que_espera_su_turno(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Analizar", "analyst")))
+    model.on("Eres el Analista", "Hecho y comprobado.")
+    model.delay = 0.15
+    runs = [jarvis.missions.create(f"Trabajo {n}")["id"] for n in (1, 2, 3)]
+    await until(lambda: jarvis.missions.get(runs[2])["status_reason"], what="el motivo de la cola")
+    third = jarvis.missions.get(runs[2])
+    assert third["status"] == "queued" and "Espera su turno" in third["status_reason"]
+    assert [(await finish(jarvis, run))["status"] for run in runs] == ["completed"] * 3
+    assert not jarvis.missions.get(runs[2])["status_reason"] and not jarvis.missions._working
+
+
+async def test_rechazar_un_plan_no_espera_turno_y_cancelar_en_la_cola_tampoco(jarvis, model):
+    model.wants(PLAN_FIELD, plan(step("Analizar", "analyst")))
+    model.on("Eres el Analista", "Hecho y comprobado.")
+    doubtful = jarvis.missions.create("Con plan por aprobar", options={"review_plan": True})["id"]
+    ask = await approval(jarvis)
+    model.delay = 0.6
+    busy = [jarvis.missions.create(f"Trabajo {n}")["id"] for n in (1, 2)]
+    await until(lambda: len(jarvis.missions._working) == 2, what="las dos en marcha")
+    queued = jarvis.missions.create("La que espera")["id"]
+    await until(lambda: jarvis.missions.get(queued)["status_reason"], what="el motivo de la cola")
+    jarvis.approvals.decide(ask["id"], False)
+    jarvis.missions.cancel(queued)
+    assert [(await finish(jarvis, run, 0.5))["status"] for run in (doubtful, queued)] == ["cancelled", "cancelled"]
+    model.delay = 0
+    assert [(await finish(jarvis, run))["status"] for run in busy] == ["completed", "completed"]
 
 
 async def test_reiniciar_a_mitad_y_continuar(config, model):

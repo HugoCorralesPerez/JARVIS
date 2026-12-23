@@ -36,11 +36,17 @@ Las herramientas exactas de cada uno están en [TOOLS.md](TOOLS.md) y en Agents,
 6. **Recuperar.** Agotados los intentos, el coordinador decide una sola vez: reintentar con otro encargo, cambiar de agente, seguir sin esa tarea o abandonarla. Lo que dependía de una tarea fallida no se intenta a ciegas.
 7. **Presentar.** JARVIS redacta el resultado usando solo lo que ha entregado el equipo, y el Auditor lo revisa entero. Si queda algo sin resolver, lo dice.
 
+### Investigar sin fuentes
+
+De fábrica, internet está apagado. Si pides investigar algo que tampoco está en tus documentos, el Investigador solo tiene lo que recuerda el modelo, que puede estar equivocado o anticuado. El programa te lo avisa tres veces, lo cuente o no el modelo: en el plan, antes de aprobarlo, con un enlace para activar internet; al principio del documento, y al final del resultado.
+
 En Activity → Misiones ves cada paso, lo que se han dicho los agentes, las decisiones con su motivo, los archivos y el consumo.
 
 ### Estados
 
 `en cola` → `planificando` → `espera tu visto bueno` → `en marcha` ⇄ `espera tu autorización` → `terminada`, `fallida` o `cancelada`. En cualquier momento, `en pausa`.
+
+Trabajan dos misiones a la vez, porque comparten el modelo; las demás hacen cola y lo dicen. La que espera tu respuesta deja su sitio, así que no frena a las otras.
 
 **Pausar** detiene el trabajo en un punto seguro y lo guarda en disco. **Reanudar** continúa desde ahí, también tras apagar el Mac. Una misión que se queda sin presupuesto o sin modelo queda en pausa, no se pierde.
 

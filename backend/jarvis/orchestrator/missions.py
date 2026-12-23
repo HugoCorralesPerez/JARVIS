@@ -19,7 +19,7 @@ from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFou
 from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, plain
 from ..llm.base import Message
 from ..tools.approvals import fingerprint
-from ..tools.registry import SourceRegistry
+from ..tools.registry import NO_SOURCES, SourceRegistry, unsourced
 from ..tools.workspace import Workspace
 from . import prompts
 from .plan import Audit, MissionPlan, MissionTask, Recovery, plan_shape, requested_files, verify
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("jarvis.missions")
 
 ACTIVE = ("queued", "planning", "awaiting_plan", "running", "waiting_approval")
+AT_ONCE = 2
 PATIENT = ("queued", "awaiting_plan", "waiting_approval")  # no estaban trabajando: esperaban turno o tu respuesta
 FINAL = ("completed", "failed", "cancelled")
 JSON_FIELDS: dict[str, Any] = {"options": {}, "plan": None, "budget": {}, "usage": {}, "audit": None}
@@ -63,7 +64,8 @@ class MissionService:
         self._controls: dict[str, RunControl] = {}
         self._jobs: dict[str, asyncio.Task[None]] = {}
         self._waiting: dict[str, int] = {}
-        self._slots = asyncio.Semaphore(2)
+        self._working: set[str] = set()
+        self._place = asyncio.Event()  # alguna ha dejado su sitio
 
     # ── Alta ─────────────────────────────────────────────────────────
     def create(
@@ -384,12 +386,10 @@ class MissionService:
         self._bus.emit("run.status", persist=False, run_id=run_id, data={"status": status, "reason": reason})
 
     async def _supervise(self, run_id: str, control: RunControl) -> None:
+        control.turn = lambda: self._enter(run_id, control)
         try:
-            await control.guard(self._slots.acquire())
-            try:
-                await self._execute(run_id, control)
-            finally:
-                self._slots.release()
+            await self._enter(run_id, control)
+            await self._execute(run_id, control)
         except RunCancelled as error:
             self._close(run_id, "cancelled", reason=error.message)
         except (RunPaused, BudgetExceeded, Unavailable) as error:
@@ -404,10 +404,32 @@ class MissionService:
             log.exception("Fallo inesperado en %s", run_id)
             self._close(run_id, "failed", reason=f"Error interno: {type(error).__name__}: {error}")
         finally:
+            self._leave(run_id)
             self._controls.pop(run_id, None)
             self._jobs.pop(run_id, None)
             self._waiting.pop(run_id, None)
             self._bus.emit("run.idle", persist=False, run_id=run_id)
+
+    async def _enter(self, run_id: str, control: RunControl) -> None:
+        """Trabajan pocas a la vez, porque comparten el modelo. La que espera una respuesta tuya deja su sitio a las demás."""
+        before = ""
+        while run_id not in self._working and len(self._working) >= AT_ONCE:
+            if not before:
+                before = self.get(run_id)["status"]
+                self._set(run_id, "queued", f"Espera su turno: ya hay {AT_ONCE} trabajos en marcha")
+            self._place.clear()
+            await control.guard(self._place.wait())
+        self._working.add(run_id)
+        if before:
+            self._set(run_id, before)
+
+    def _leave(self, run_id: str) -> None:
+        self._working.discard(run_id)
+        self._place.set()
+
+    def _busy(self, run_id: str) -> bool:
+        """¿Hay algún agente trabajando, o todo lo que queda espera tu respuesta?"""
+        return self._db.one("SELECT 1 FROM run_tasks WHERE run_id = ? AND status IN ('running', 'auditing')", (run_id,)) is not None
 
     def _suspend(self, run_id: str, reason: str, *, quiet: bool) -> None:
         self._db.execute(
@@ -567,10 +589,12 @@ class MissionService:
                 )
             if approval["status"] == "pending":
                 self._set(run_id, "awaiting_plan", "Esperando tu visto bueno al plan")
+                self._leave(run_id)
                 approval = await control.guard(self._s.approvals.wait(approval["id"]))
             if approval["status"] == "approved":
-                return
+                return await control.checkpoint()
             if approval["status"] == "denied" and approval["note"].strip():
+                await control.checkpoint()
                 self._note(run_id, "decision", "El usuario pide cambios en el plan", {"feedback": approval["note"]}, "user")
                 self._set(run_id, "planning")
                 await self._plan(self.get(run_id), control, approval["note"])
@@ -600,9 +624,12 @@ class MissionService:
                         and t["key"] not in running.values()
                         and all(tasks[d]["status"] in ("completed", "skipped") for d in t["depends_on"])
                     ]
-                    for task in ready[: limit - len(running)]:
+                    chosen = ready[: limit - len(running)]
+                    for task in chosen:
                         job = asyncio.create_task(self._run_task(run, task, tasks, control, sources))
                         running[job] = task["key"]
+                    if running and not chosen and not self._busy(run_id):
+                        self._leave(run_id)
                 if not running:
                     break
                 done, _ = await asyncio.wait(running, return_when=asyncio.FIRST_COMPLETED)
@@ -703,7 +730,7 @@ class MissionService:
             else:
                 problem = ""
             skip_run = False
-            audit = await self._audit_task(run, task, output, calls, problem, control)
+            audit = await self._audit_task(run, task, output, calls, problem, control, ctx.unsourced())
             self._db.update("run_tasks", task_id, {"audit": dumps(audit)})
             if audit["approved"]:
                 self._s.runner.message(run_id, task_id, "auditor", "jarvis", "approval", audit["summary"])
@@ -765,11 +792,13 @@ class MissionService:
         self._waiting[run_id] = max(0, self._waiting.get(run_id, 0) + (1 if active else -1))
         self._task(task_id, run_id, status="waiting_approval" if active else "running")
         waiting = self._waiting[run_id] > 0
+        if waiting and not self._busy(run_id):
+            self._leave(run_id)
         self._set(run_id, "waiting_approval" if waiting else "running", "Necesita tu autorización" if waiting else "")
 
     # ── Calidad ──────────────────────────────────────────────────────
     async def _audit_task(
-        self, run: dict[str, Any], task: dict[str, Any], output: str, calls: Rows, problem: str, control: RunControl
+        self, run: dict[str, Any], task: dict[str, Any], output: str, calls: Rows, problem: str, control: RunControl, bare: bool
     ) -> dict[str, Any]:
         """Primero los hechos (¿existe?, ¿es válido?, ¿pasan las pruebas?) y solo después la opinión del auditor."""
         workspace = self._workspace(run)
@@ -791,7 +820,7 @@ class MissionService:
                 Message(
                     "user",
                     f"ENCARGO\n{task['title']}\n{clip(task['instructions'], 2500)}\n\nRESULTADO ESPERADO\n{task['deliverable']}\n\n"
-                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n\nHERRAMIENTAS USADAS\n"
+                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}\nHERRAMIENTAS USADAS\n"
                     + ("\n".join(f"- {c['tool']} ({c['status']}): {c['summary']}" for c in calls[-12:]) or "- Ninguna")
                     + f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{clip(output, 6000)}"
                     + (f"\n\nARCHIVOS ENTREGADOS\n{files}" if files else ""),
@@ -921,7 +950,20 @@ class MissionService:
             text, audit = await self._synthesize(run, tasks, reservations, control)
         if reservations and audit:
             audit = {**audit, "approved": False, "issues": list(dict.fromkeys([*audit["issues"], *reservations]))}
+        if self._bare(run, done):
+            web = self._s.settings.integrations.web
+            text += f"\n\n---\n\n{NO_SOURCES} " + (
+                "La investigación es conocimiento general del modelo, sin verificar."
+                if web
+                else "Internet está apagado y no se ha usado ningún documento tuyo, así que la investigación es conocimiento general del modelo, "
+                "sin verificar. Para tenerla con fuentes, añade documentos en Knowledge o activa internet en Settings → Integraciones."
+            )
         self._deliver(run, text, audit, failed=any(t["status"] == "failed" for t in tasks))
+
+    def _bare(self, run: dict[str, Any], tasks: Rows) -> bool:
+        """Se investigó y nadie consultó nada. El usuario tiene que saberlo, lo cuente o no el modelo."""
+        sources = SourceRegistry(run["options"].get("sources"))
+        return any(unsourced(self._s, t["agent_id"], run["id"], sources, t["id"]) for t in tasks)
 
     async def _synthesize(
         self, run: dict[str, Any], tasks: Rows, reservations: Strings, control: RunControl
@@ -937,6 +979,7 @@ class MissionService:
         request = (
             f"{prompts.objective(run['goal'], criteria)}\n\nRESULTADOS DEL EQUIPO\n{results}\n\nARCHIVOS CREADOS\n{files or 'Ninguno'}"
             + (f"\n\nRESERVAS CONOCIDAS\n{'; '.join(reservations)}" if reservations else "")
+            + (f"\n\nFUENTES\n{prompts.BARE}" if self._bare(run, tasks) else "")
         )
         messages = [Message("system", prompts.SYNTHESIS), Message("user", request)]
         override = self._s.runner.profile_of(self._s.agents.get("jarvis"))

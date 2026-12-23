@@ -39,6 +39,8 @@ Primera versión completa.
 - La portada tardaba a veces un segundo de más en mostrar sus datos la primera vez.
 - Con la memoria apagada, el modelo aún podía guardar o consultar recuerdos si se lo pedías. Ahora no puede, y te lo dice en vez de prometer que lo recordará.
 - Los avisos de macOS no saltaban cuando un trabajo se quedaba esperando tu permiso.
+- Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
+- Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
 - Si movías la carpeta del proyecto, `./jarvis setup` fallaba y JARVIS no arrancaba. Ahora se adapta sin repetir descargas.
 - Al cancelar o borrar una tarea, las que esperaban por ella seguían marcadas como bloqueadas.
 - «Leer las respuestas en voz alta» leía también las de lo escrito. Ahora solo contesta hablando a lo que dictas, y Safari también la deja sonar. Cortarla antes de que empiece ya no muestra un error.

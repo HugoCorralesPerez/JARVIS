@@ -1,8 +1,8 @@
-import { Check, Clock, ShieldAlert, X } from 'lucide-react'
+import { Check, Clock, GlobeOff, ShieldAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { api } from '../lib/api'
-import { refresh, useAgents } from '../lib/data'
+import { refresh, useAgents, useSettings } from '../lib/data'
 import { ago, bytes, plural } from '../lib/format'
 import { LEVELS } from '../lib/labels'
 import { attempt } from '../lib/store'
@@ -19,6 +19,26 @@ export function Diff({ text }: { text: string }) {
         </span>
       ))}
     </pre>
+  )
+}
+
+/** Antes de aprobar: si hay que investigar e internet está apagado, el equipo solo tiene tus documentos y lo que ya sabe el modelo. */
+function Offline({ plan }: { plan: Plan }) {
+  const { data: agents } = useAgents()
+  const { data: settings } = useSettings()
+  const who = agents?.find((a) => a.tools.includes('web_search') && plan.tasks.some((t) => t.agent === a.id))
+  if (!who || !settings || settings.integrations.web) return null
+  return (
+    <p className="row small" style={{ alignItems: 'flex-start' }}>
+      <GlobeOff size={16} style={{ marginTop: 2, color: 'var(--warm)' }} />
+      <span>
+        Internet está apagado: {who.name} solo podrá usar tus documentos y lo que ya sabe el modelo. Si quieres que busque fuera,{' '}
+        <Link to="/settings?section=integrations" className="link">
+          actívalo
+        </Link>{' '}
+        antes de aprobar.
+      </span>
+    </p>
   )
 }
 
@@ -58,7 +78,13 @@ const text = (value: unknown) => (typeof value === 'string' ? value : JSON.strin
 /** Lo que va a pasar, tal cual: el programa entero, el cambio exacto o la dirección completa. */
 function Preview({ approval }: { approval: Approval }) {
   const { preview, args, title } = approval
-  if (preview.plan) return <PlanView plan={preview.plan} />
+  if (preview.plan)
+    return (
+      <>
+        <Offline plan={preview.plan} />
+        <PlanView plan={preview.plan} />
+      </>
+    )
   if (typeof preview.diff === 'string') return <Diff text={preview.diff} />
   const extra = Object.entries(preview).filter(([key, value]) => !['title', 'content', 'language', 'path'].includes(key) && value != null && value !== '')
   return (

@@ -62,6 +62,24 @@ class ToolContext:
     preauthorized: bool = False
     on_wait: Callable[[bool], None] | None = None
 
+    def unsourced(self) -> bool:
+        return unsourced(self.services, self.agent_id, self.run_id, self.sources, self.task_id)
+
+
+NO_SOURCES = "**Sin fuentes consultadas.**"
+
+
+def unsourced(services: Services, agent_id: str, run_id: str | None, sources: SourceRegistry, task_id: str | None = None) -> bool:
+    """Su oficio es buscar en fuentes y aquí no ha consultado ninguna: lo que escriba es lo que el modelo cree saber."""
+    if sources.items or not run_id or "web_search" not in services.agents.get(agent_id)["tools"]:
+        return False
+    if task_id and services.db.value("SELECT depends_on FROM run_tasks WHERE id = ?", (task_id,)) not in (None, "[]"):
+        return False  # trabaja con lo que le han pasado otros
+    read = """SELECT 1 FROM tool_calls c WHERE c.run_id = ? AND c.agent_id = ? AND c.tool = 'files_read' AND c.status = 'ok'
+      AND NOT EXISTS (SELECT 1 FROM artifacts a WHERE a.run_id = c.run_id AND a.agent_id = c.agent_id
+                      AND a.path LIKE '%/' || json_extract(c.args, '$.path'))"""  # releer lo que ha escrito no es consultar
+    return services.db.one(read, (run_id, agent_id)) is None
+
 
 @dataclass
 class ToolResult:

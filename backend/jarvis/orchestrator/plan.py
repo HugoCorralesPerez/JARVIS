@@ -40,7 +40,7 @@ class MissionTask(BaseModel):
 
 
 class MissionPlan(BaseModel):
-    summary: str = Field(description="Cómo se va a conseguir, en una o dos frases", max_length=700)
+    summary: str = Field(description="Cómo se va a conseguir, en una o dos frases y sin decir cuántas tareas son", max_length=700)
     success_criteria: list[str] = Field(description="Condiciones comprobables para darlo por bueno", min_length=1, max_length=6)
     tasks: list[MissionTask] = Field(min_length=1, max_length=8)
 

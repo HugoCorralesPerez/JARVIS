@@ -31,6 +31,10 @@ Por este orden:
 Las comprobaciones automáticas son hechos: si alguna falla, no se aprueba. Si no hay problemas, deja «issues» y «corrections» vacíos.
 Escribe en español."""
 
+BARE = """- Fuentes consultadas: ninguna, porque no hay ninguna a su alcance. El programa ya lo avisa en el documento y en la entrega.
+  No pidas fuentes ni citas. Comprueba que esté lo que se pidió, que no se contradiga y que las cuentas salgan.
+"""
+
 RECOVERY = """Eres JARVIS, coordinador del equipo. Una tarea ha fallado varias veces. Decide cómo seguir:
 - retry: el mismo agente puede lograrlo con un encargo mejor explicado o más sencillo.
 - reassign: otro agente está mejor preparado.

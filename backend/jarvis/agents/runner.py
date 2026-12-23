@@ -363,6 +363,8 @@ class AgentRunner:
         self.message(ctx.run_id, ctx.task_id, agent_id, ctx.agent_id, "result", result.text)
         failed = [c for c in result.calls if c["status"] != "ok"]
         note = f"\n\n[{agent['name']}: {len(result.calls)} usos de herramientas, {len(failed)} con error{', no llegó a terminar' if result.forced else ''}]"
+        if child.unsourced():
+            note += "\n[No ha consultado ninguna fuente: es conocimiento general del modelo, sin verificar. Díselo al usuario]"
         return result.text + note
 
     def message(self, run_id: str | None, task_id: str | None, sender: str, receiver: str, kind: str, content: str) -> None:
