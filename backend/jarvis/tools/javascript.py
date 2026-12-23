@@ -49,11 +49,14 @@ def blocks(path: Path, content: str) -> list[tuple[str, str]]:
     ]
 
 
-async def broken(sandbox: Sandbox, root: Path, path: Path) -> str:
-    """El primer error de sintaxis, o nada. Si no hay Node, no se puede saber y no se dice nada."""
-    if sandbox.node is None or path.suffix not in KINDS or path.stat().st_size > MAX_BYTES:
+async def broken(sandbox: Sandbox, root: Path, path: Path, content: str | None = None) -> str:
+    """El primer error de sintaxis, o nada. Si no hay Node, no se puede saber y no se dice nada. `content`: antes de guardarlo."""
+    if sandbox.node is None or path.suffix not in KINDS:
         return ""
-    content = path.read_text(encoding="utf-8", errors="replace")
+    if content is None:
+        content = path.read_text(encoding="utf-8", errors="replace") if path.stat().st_size <= MAX_BYTES else ""
+    if len(content) > MAX_BYTES:
+        return ""
     for code, suffix in blocks(path, content)[:MAX_BLOCKS]:
         file = service_folder(root, ".tmp") / f"sintaxis-{time.time_ns()}{suffix}"
         write_file(root, file, code)

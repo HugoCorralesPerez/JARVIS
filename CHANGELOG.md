@@ -51,6 +51,7 @@ Primera versión completa.
 - El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
 - El plan añadía por su cuenta tareas que nadie había pedido, como un análisis de riesgos. Ahora se le devuelve para que las quite.
 - Un agente escribía a veces el informe entero en su respuesta en lugar de en el archivo y tenía que repetirlo. Ahora JARVIS lo guarda donde tocaba, con los permisos de siempre.
+- Una edición que rompía un programa o una página que funcionaba se guardaba con un aviso, y al modelo le costaba salir del enredo. Ahora no se guarda y se le dice por qué.
 - «Dentro de 23 horas» es ahora «mañana»: pasado medio día, las fechas siguen el calendario.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.

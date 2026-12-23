@@ -239,6 +239,21 @@ async def test_la_errata_se_dice_al_guardar(jarvis):
     assert "«total»" in fixed.text and "estadoEmoji" not in fixed.text
 
 
+async def test_una_edicion_que_rompe_un_archivo_sano_no_se_guarda(jarvis):
+    """El Programador repitió al final las líneas que ya seguían, y arreglar el archivo roto le costó más que el cambio."""
+    ctx = context(jarvis, "coder", run_id=run_row(jarvis))
+    code = "def f(n):\n    if n:\n        print(n)\n        return True\n    else:\n        return False\n"
+    await use(jarvis, ctx, "files_write", path="app.py", content=code)
+    twice = await use(jarvis, ctx, "files_edit", path="app.py", find="        print(n)", replace="        print(n, 1)\n        return True\n    else:\n        return False")
+    assert twice.status == "error" and "dejaría de funcionar: no es Python válido. Línea 8" in twice.text
+    assert "repite líneas que el archivo ya tiene justo después" in twice.text and (ctx.workspace.root / "app.py").read_text() == code
+    half = await use(jarvis, ctx, "files_edit", path="app.py", find="    if n:", replace="    if n")
+    assert half.status == "error" and "Haz el cambio entero de una vez" in half.text and (ctx.workspace.root / "app.py").read_text() == code
+    await use(jarvis, ctx, "files_write", path="roto.py", content="x = (\ny = )\n")
+    step = await use(jarvis, ctx, "files_edit", path="roto.py", find="x = (", replace="x = 1")
+    assert step.ok and "ATENCIÓN: no es Python válido" in step.text, "lo que ya estaba roto se puede ir arreglando por partes"
+
+
 async def test_un_hueco_copiado_no_se_guarda(jarvis):
     """La marca de lo que falta es del programa: si vuelve dentro de un archivo, ese archivo está roto."""
     ctx = context(jarvis, "coder", run_id=run_row(jarvis))

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import warnings
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -173,7 +174,26 @@ def _replaced(path: Path, args: EditArgs) -> tuple[str, str]:
         ]
     else:
         raise NotFound(_closest(path.name, lines, key))
-    return before, next((option for option in options if not _mistakes(path, option)), options[0])
+    after = next((option for option in options if not _mistakes(path, option)), options[0])
+    if (problem := _unreadable(path, after)) and not _unreadable(path, before):
+        raise Invalid(_undone(path.name, problem, before, after))
+    return before, after
+
+
+def _undone(name: str, problem: str, before: str, after: str) -> str:
+    """Un archivo que funcionaba no se deja roto: arreglarlo a ciegas le costaba al modelo varios intentos."""
+    old, new = [line.strip() for line in before.splitlines()], [line.strip() for line in after.splitlines()]
+    least = min(len(old), len(new))
+    head = next((i for i in range(least) if old[i] != new[i]), least)
+    tail = next((i for i in range(least - head) if old[-1 - i] != new[-1 - i]), least - head)
+    added, following = new[head : len(new) - tail], new[len(new) - tail :]
+    twice = any(added) and (added == new[:head][-len(added) :] or any(added[-n:] == following[:n] for n in range(1, len(added) + 1)))
+    why = (
+        "Tu texto nuevo repite líneas que el archivo ya tiene justo después del fragmento: quítalas"
+        if twice
+        else "Haz el cambio entero de una vez"
+    )
+    return f"No se ha cambiado nada, porque {name} dejaría de funcionar: {problem}. {why}"
 
 
 def _indented(new: str, wanted: list[str], found: list[str]) -> list[list[str]]:
@@ -214,24 +234,31 @@ def _closest(name: str, lines: list[str], key: list[str]) -> str:
     return f"{problem} Líneas {best + 1} a {best + size}, tal como están:\n{shown}\nCopia de ahí el fragmento, o escribe el archivo entero con files_write"
 
 
-def _mistakes(path: Path, content: str, before: str = "") -> str:
-    """Un error de escritura se dice al momento, sin esperar a ejecutar nada. Lo que ya estaba en tu archivo no se comenta."""
+def _unreadable(path: Path, content: str) -> str:
+    """El error que impide leer el archivo como lo que es, o nada."""
     if len(content) > 200_000:
         return ""
     try:
         if path.suffix == ".py":
             with warnings.catch_warnings(action="ignore"):
                 compile(content, path.name, "exec", dont_inherit=True)  # solo lo analiza: no se ejecuta
-            already = unknown_names(before) if before else {}
-            if odd := [said for name, said in unknown_names(content).items() if name not in already]:
-                return f"\nATENCIÓN: usa nombres que no existen: {'; '.join(odd[:8])}. Fallará al llegar ahí.\nCorrígelo antes de seguir"
         elif path.suffix == ".json":
             json.loads(content)
     except SyntaxError as error:
-        return f"\nATENCIÓN: no es Python válido. Línea {error.lineno}: {error.msg}: {(error.text or '').strip()[:120]}\nCorrígelo antes de seguir"
+        return f"no es Python válido. Línea {error.lineno}: {error.msg}: {(error.text or '').strip()[:120]}"
     except (ValueError, RecursionError, MemoryError) as error:
-        return f"\nATENCIÓN: no se puede leer como {path.suffix[1:]}: {str(error)[:160]}\nCorrígelo antes de seguir"
+        return f"no se puede leer como {path.suffix[1:]}: {str(error)[:160]}"
     return ""
+
+
+def _mistakes(path: Path, content: str, before: str = "") -> str:
+    """Un error de escritura se dice al momento, sin esperar a ejecutar nada. Lo que ya estaba en tu archivo no se comenta."""
+    problem = _unreadable(path, content)
+    if not problem and path.suffix == ".py" and len(content) <= 200_000:
+        already = unknown_names(before) if before else {}
+        odd = [said for name, said in unknown_names(content).items() if name not in already]
+        problem = f"usa nombres que no existen: {'; '.join(odd[:8])}. Fallará al llegar ahí." if odd else ""
+    return f"\nATENCIÓN: {problem}\nCorrígelo antes de seguir" if problem else ""
 
 
 async def _dead_page(ctx: ToolContext, path: Path) -> str:
@@ -315,6 +342,9 @@ async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     ctx.workspace.resolve(args.path, write=True)
     path = ctx.workspace.existing(args.path)
     before, after = _replaced(path, args)
+    check = partial(broken, ctx.services.sandbox, ctx.workspace.root, path)
+    if (problem := await check(after)) and not await check(before):
+        raise Invalid(_undone(path.name, f"su JavaScript no se puede leer. {problem.rstrip('.')}", before, after))
     artifact = save(ctx, path, after)
     hand_over(ctx.workspace.root, path, after)
     warning = _mistakes(path, after, before) or await _dead_page(ctx, path)

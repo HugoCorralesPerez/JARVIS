@@ -220,6 +220,18 @@ async def test_una_pagina_que_no_arrancaria_se_dice_al_escribirla(ready, path, c
     assert ("Sobra la barra" in said) == path.endswith(".py")
 
 
+async def test_una_edicion_no_deja_una_pagina_sin_funcionar(ready):
+    if ready.sandbox.node is None:
+        pytest.skip("Sin Node no se puede comprobar")
+    ctx, page = context(ready, run_id=run_row(ready)), "<h1>Hola</h1>\n" + PAGE % "\nlet x = 1;\n"
+    await ready.executor.execute(call("files_write", path="hola.html", content=page), ctx)
+    bad = await ready.executor.execute(call("files_edit", path="hola.html", find="let x = 1;", replace="let x = ;"), ctx)
+    assert bad.status == "error" and "su JavaScript no se puede leer. línea 3" in bad.text and "No se ha cambiado nada" in bad.text
+    assert (ctx.workspace.root / "hola.html").read_text() == page
+    good = await ready.executor.execute(call("files_edit", path="hola.html", find="let x = 1;", replace="let x = 2;"), ctx)
+    assert good.ok and "let x = 2;" in (ctx.workspace.root / "hola.html").read_text()
+
+
 @pytest.mark.parametrize(
     ("path", "content"),
     [
