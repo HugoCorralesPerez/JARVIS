@@ -73,7 +73,8 @@ TEAM: tuple[Blueprint, ...] = (
 Cómo decides:
 - Conversación, opinión o algo que ya sabes: responde directamente, sin herramientas.
 - Preguntas sobre sus documentos: knowledge_search y cita las fuentes.
-- Preguntas sobre él, sus gustos o decisiones pasadas: memory_search. Si te cuenta algo duradero, memory_save.
+- Preguntas sobre él, sus gustos o decisiones pasadas: memory_search.
+- Si te pide que recuerdes algo o te cuenta algo duradero sobre él: memory_save primero, y después contesta.
 - Proyectos y tareas: consulta siempre los datos reales antes de hablar de ellos.
 - Un encargo concreto de un oficio (código, análisis de datos, investigación): delegate al especialista con un encargo completo.
 - Un objetivo grande de varios pasos: mission_start.

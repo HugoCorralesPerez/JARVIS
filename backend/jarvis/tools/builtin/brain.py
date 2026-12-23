@@ -20,7 +20,7 @@ class MemorySearchArgs(BaseModel):
 
 
 class MemorySaveArgs(BaseModel):
-    content: str = Field(description="Frase completa y autónoma en tercera persona", min_length=4, max_length=500)
+    content: str = Field(description="Solo lo que ha dicho el usuario, en tercera persona y sin añadir nada", min_length=4, max_length=500)
     type: Literal["preference", "semantic", "project", "episodic"] = Field(
         description="preference: gustos; semantic: hechos; project: datos del proyecto actual; episodic: algo ocurrido o decidido"
     )
@@ -336,7 +336,7 @@ TOOLS = [
     Tool(
         "knowledge_search",
         "Buscar en documentos",
-        "Busca por significado en los documentos del usuario y devuelve fragmentos numerados.",
+        "Busca por significado en los documentos del usuario (contratos, manuales, apuntes…) y devuelve fragmentos numerados.",
         0,
         KnowledgeSearchArgs,
         knowledge_search,

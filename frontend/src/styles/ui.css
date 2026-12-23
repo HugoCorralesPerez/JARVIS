@@ -445,6 +445,9 @@ select.input.s {
   & [aria-selected='true'],
   & [aria-checked='true'] {
     color: #fff;
+    & .dim {
+      color: rgb(255 255 255 / 0.78);
+    }
   }
   & .mark {
     position: absolute;

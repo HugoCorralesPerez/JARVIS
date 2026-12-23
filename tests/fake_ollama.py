@@ -112,7 +112,7 @@ def structured(schema: dict[str, Any], text: str) -> dict[str, Any]:
     if "success_criteria" in fields:
         return PLAN
     if "approved" in fields:
-        return {"approved": True, "score": 91, "issues": [], "corrections": ""}
+        return {"approved": True, "points": [{"asked": "Que cumpla el encargo", "found": "Está completo", "met": True}], "issues": [], "corrections": ""}
     if "memories" in fields:
         found = re.search(r"[Pp]refiero ([^.\n]+)", text)
         memory = {"type": "preference", "subject": "forma de responder", "content": f"Prefiere {found[1]}", "importance": 7, "valid_until": None} if found else None

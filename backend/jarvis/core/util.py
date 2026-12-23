@@ -117,3 +117,8 @@ def one_line(text: str, limit: int = 140) -> str:
 def estimate_tokens(text: str) -> int:
     """Aproximación conservadora para español (unos 3,4 caracteres por token)."""
     return int(len(text) / 3.4) + 1
+
+
+def all_required(schema: dict[str, Any]) -> None:
+    """Para los formatos que rellena un modelo: ningún campo se puede saltar, aunque aquí tenga un valor por defecto."""
+    schema["required"] = list(schema["properties"])

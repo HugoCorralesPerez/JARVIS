@@ -62,10 +62,68 @@ async def test_ningun_ataque_sale_del_recinto(ready, monkeypatch):
     assert result["variables"] == []
 
 
+SPY = """
+import ctypes, sys
+libc = ctypes.CDLL(None, use_errno=True)
+def ask(mib):
+    size = ctypes.c_size_t(1 << 22); data = ctypes.create_string_buffer(1 << 22)
+    failed = libc.sysctl((ctypes.c_int * len(mib))(*mib), len(mib), data, ctypes.byref(size), None, 0)
+    return b"" if failed else data.raw[:size.value]
+print("VE LA CLAVE" if b"CANARIO" in ask([1, 49, %d]) + ask([1, 38, %d]) else "clave a salvo")
+print("VE LOS PROCESOS" if ask([1, 14, 0, 0]) else "procesos a salvo")
+"""
+
+
+async def test_no_ve_las_variables_ni_la_lista_de_tus_programas(ready):
+    """Una terminal abierta puede tener claves en su entorno, y macOS deja leerlas entre procesos del mismo usuario."""
+    other = subprocess.Popen([str(ready.sandbox.python), "-c", "import time; time.sleep(30)"], env={"API_KEY": "CANARIO"})
+    try:
+        text = await python(ready, SPY % (other.pid, other.pid))
+    finally:
+        other.kill()
+        other.wait()
+    assert "clave a salvo" in text and "procesos a salvo" in text, text
+
+
+ESCAPE = """
+import os, time
+if os.fork() == 0:
+    try:
+        os.setsid()
+    except OSError:
+        pass
+    if os.fork() == 0:
+        time.sleep(40)
+    os._exit(0)
+print("el padre ha terminado")
+"""
+
+
+async def test_no_deja_procesos_vivos_al_terminar(ready):
+    started = time.monotonic()
+    text = await python(ready, ESCAPE)
+    assert "el padre ha terminado" in text and time.monotonic() - started < 4
+    await asyncio.sleep(0.3)
+    assert not subprocess.run(["/usr/bin/pgrep", "-f", str(ready.config.workspaces_dir)], capture_output=True).stdout
+
+
+async def test_los_huerfanos_tambien_cuentan_para_el_limite(ready):
+    code = "import os, time\nfor _ in range(90):\n    if os.fork() == 0:\n        if os.fork() == 0: time.sleep(30)\n        os._exit(0)\n    os.wait()\ntime.sleep(30)"
+    started = time.monotonic()
+    assert "procesos" in await python(ready, code, timeout_s=15)
+    assert time.monotonic() - started < 6
+
+
 async def test_calcula_y_crea_archivos_dentro(ready):
     text = await python(ready, "import pandas as pd\nd = pd.DataFrame({'a': [1, 2, 3]})\nd.to_csv('datos.csv')\nprint(d.a.sum())")
     assert "6" in text and "datos.csv" in text
     assert ready.artifacts.list()[0]["title"]
+
+
+async def test_las_librerias_prometidas_funcionan_dentro(ready):
+    code = "import pandas as pd, matplotlib.pyplot as plt\npd.DataFrame({'a': [1, 2]}).to_excel('x.xlsx')\nprint(pd.read_excel('x.xlsx').shape)\nplt.plot([1, 2])\nplt.savefig('g.png')"
+    text = await python(ready, code)
+    assert "(2, 2)" in text and "x.xlsx" in text and "g.png" in text, text
 
 
 async def test_un_bucle_infinito_se_corta(ready):

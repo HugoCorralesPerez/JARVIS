@@ -330,22 +330,51 @@ def parse(path: Path) -> Parsed:
     return parsed
 
 
-_ISOLATION = '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "/dev"))'
+# Un documento preparado para tomar el control de este proceso no podría leer tus archivos, escribir, salir a la red
+# ni pedir a otro programa que lo haga por él.
+_ISOLATION = """
+(version 1)
+(allow default)
+(deny network* file-write* process-exec* mach-lookup mach-register appleevent-send job-creation lsopen signal
+  process-info* iokit-open iokit-get-properties nvram*)
+(allow process-info* (target same-sandbox))
+(allow file-write-data (subpath "/dev"))
+(deny file-read-data (subpath (param "HOME")) (subpath (param "DATA")) (subpath "/Volumes"))
+(allow file-read-data (subpath (param "ENV")) (subpath (param "PYTHON")) (subpath (param "CODE")) (literal (param "DOC")))
+(allow process-exec* (literal (param "EXE")) (literal "/usr/bin/textutil"))
+"""
+_CODE = Path(__file__).resolve().parents[2]
+
+
+def isolated(command: list[str], document: Path) -> list[str]:
+    """La orden, dentro de un recinto que solo deja leer ese documento."""
+    if not os.path.exists("/usr/bin/sandbox-exec"):
+        return command
+    interpreter = Path(os.path.realpath(sys.executable))
+    allowed = {
+        "HOME": Path.home(),
+        "DATA": Path(os.environ.get("JARVIS_DATA_DIR") or _CODE.parent / "data"),
+        "ENV": Path(sys.prefix),
+        "PYTHON": interpreter.parents[1],
+        "CODE": _CODE,
+        "DOC": document,
+        "EXE": interpreter,
+    }
+    definitions = [part for name, path in allowed.items() for part in ("-D", f"{name}={os.path.realpath(path)}")]
+    return ["/usr/bin/sandbox-exec", "-p", _ISOLATION, *definitions, *command]
 
 
 async def extract(path: Path, timeout_s: float = 180) -> Parsed:
     """Analiza el documento en un proceso sin red ni escritura, con tiempo límite."""
     if path.suffix.lower() not in SUPPORTED:
         raise Invalid(f"Formato no admitido: {path.suffix or 'sin extensión'}", code="unsupported_format")
-    command = [sys.executable, "-m", "jarvis.knowledge.parsers", str(path)]
-    if os.path.exists("/usr/bin/sandbox-exec"):
-        command = ["/usr/bin/sandbox-exec", "-p", _ISOLATION, *command]
+    command = isolated([sys.executable, "-m", "jarvis.knowledge.parsers", str(path.resolve())], path)
     process = await asyncio.create_subprocess_exec(
         *command,
         stdin=subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
-        cwd=str(Path(__file__).resolve().parents[2]),
+        cwd=str(_CODE),
         env={"PATH": "/usr/bin:/bin", "PYTHONUTF8": "1"},
     )
     try:

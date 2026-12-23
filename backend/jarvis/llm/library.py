@@ -14,7 +14,7 @@ from ..core.config import Config
 from ..core.errors import Conflict, Invalid, JarvisError
 from ..core.events import EventBus
 from ..core.notifications import Notifier
-from .download import ModelDownload
+from .download import ModelDownload, Speed
 
 log = logging.getLogger("jarvis.models")
 
@@ -78,7 +78,7 @@ class ModelLibrary:
         known = next((m for m in CATALOG if m["name"] == name), None)
         if known and psutil.disk_usage(str(self._folder.parent)).free < known["size"] + 5 * GB:
             raise Conflict("No queda espacio suficiente en el disco")
-        self.progress[name] = {"model": name, "done": 0, "total": int(known["size"]) if known else 0, "status": "downloading"}
+        self.progress[name] = {"model": name, "done": 0, "total": int(known["size"]) if known else 0, "speed": 0, "status": "downloading"}
         self._jobs[name] = asyncio.get_running_loop().create_task(self._pull(name), name=f"descarga:{name}")
         self._bus.emit("model.download_started", f"Descargando el modelo {name}", actor="user")
         return self.progress[name]
@@ -90,11 +90,11 @@ class ModelLibrary:
         job.cancel()
 
     async def _pull(self, name: str) -> None:
-        last = 0.0
+        last, meter = 0.0, Speed()
 
         def report(model: str, done: int, total: int) -> None:
             nonlocal last
-            self.progress[name].update(done=done, total=total)
+            self.progress[name].update(done=done, total=total, speed=round(meter.update(done)))
             if time.monotonic() - last > 1 or done == total:
                 last = time.monotonic()
                 self._bus.emit("model.progress", persist=False, data=dict(self.progress[name]))

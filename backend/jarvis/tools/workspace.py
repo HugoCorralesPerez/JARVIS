@@ -1,8 +1,14 @@
-"""Espacios de trabajo: la única zona del disco donde los agentes pueden escribir."""
+"""Espacios de trabajo: la única zona del disco donde los agentes pueden escribir.
+
+Un programa aislado sí puede crear enlaces simbólicos dentro de su carpeta. Por eso JARVIS, que no está aislado, nunca
+los sigue: ni al recorrer carpetas ni al escribir.
+"""
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 from pathlib import Path
 
 from ..core.errors import Denied, NotFound
@@ -14,6 +20,35 @@ SENSITIVE = re.compile(
 )
 
 HIDDEN = {".tmp", ".papelera", ".git", "__pycache__", ".pytest_cache", "node_modules", ".venv"}
+
+
+def write_file(root: Path, path: Path, content: str | bytes) -> None:
+    """Escritura atómica dentro de `root`: o queda el archivo nuevo completo o el anterior intacto.
+
+    El temporal se crea en exclusiva con un nombre al azar, y la carpeta se comprueba justo antes: un enlace preparado
+    de antemano no puede llevar la escritura a otro sitio del disco.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.parent.resolve().is_relative_to(root.resolve()):
+        raise Denied(f"«{path.name}» acabaría fuera del espacio de trabajo", code="path_denied")
+    handle, name = tempfile.mkstemp(prefix=".jarvis-", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as file:
+            os.fchmod(file.fileno(), 0o644)
+            file.write(content if isinstance(content, bytes) else content.encode("utf-8"))
+        os.replace(name, path)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
+
+
+def service_folder(root: Path, name: str) -> Path:
+    """Carpeta interna (.tmp, .papelera). Si alguien la ha cambiado por un enlace o un archivo, se rehace."""
+    folder = root / name
+    if folder.is_symlink() or folder.is_file():
+        folder.unlink()
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 class Workspace:
@@ -53,10 +88,20 @@ class Workspace:
         return str(path.relative_to(self.root)) if path.is_relative_to(self.root) else str(path)
 
     def files(self, base: Path | None = None) -> list[Path]:
+        """Archivos de verdad, con las mismas exclusiones que al leer uno suelto. Los enlaces simbólicos se omiten."""
         found: list[Path] = []
-        for current, folders, names in (base or self.root).walk():
-            folders[:] = sorted(f for f in folders if f not in HIDDEN and not f.startswith("."))
-            found.extend(current / n for n in sorted(names) if n != ".DS_Store" and not SENSITIVE.search(f"/{n}"))
+        base = base or self.root
+        outside = not base.is_relative_to(self.root)
+
+        def visible(folder: Path) -> bool:
+            if folder.name in HIDDEN or folder.name.startswith("."):
+                return False
+            return not outside or (folder != self.private and not SENSITIVE.search(f"/{folder.name}/"))
+
+        for current, folders, names in base.walk():
+            folders[:] = sorted(f for f in folders if visible(current / f))
+            candidates = [current / n for n in sorted(names) if n != ".DS_Store" and not SENSITIVE.search(f"/{n}")]
+            found.extend(p for p in candidates if not p.is_symlink())
             if len(found) > 5000:
                 break
         return found

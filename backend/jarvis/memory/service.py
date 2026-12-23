@@ -16,15 +16,15 @@ import re
 from datetime import timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.db import Database, Row
 from ..core.errors import Conflict, Invalid, JarvisError, NotFound
 from ..core.events import EventBus
 from ..core.redact import find_secrets, is_sensitive
-from ..core.search import fts_query, fuse
+from ..core.search import STOPWORDS, fts_query, fuse
 from ..core.settings import SettingsStore
-from ..core.util import iso, now_iso, one_line, parse_iso, slugify, strip_accents, today, utcnow
+from ..core.util import all_required, iso, now_iso, one_line, parse_iso, slugify, strip_accents, today, utcnow
 from ..core.vectors import VectorIndex
 from ..llm.base import Message
 from ..llm.gateway import BACKGROUND, ModelGateway
@@ -38,12 +38,20 @@ TYPE_NAMES = {"episodic": "episodio", "semantic": "conocimiento", "project": "pr
 # Días sin usarse ni confirmarse tras los que un recuerdo se marca para revisar.
 SHELF_LIFE = {"preference": 365, "semantic": 180, "project": 90}
 
-DUPLICATE, RELATED = 0.95, 0.80
+# Medidos con EmbeddingGemma en español. Entre recuerdos: sin relación ≤ 0,47; contradicciones 0,59–0,97 («es vegetariano» y
+# «come carne a diario», 0,59); lo mismo dicho de otra forma ≥ 0,85. De pregunta a recuerdo: pertinente ≥ 0,41, ajeno ≤ 0,26.
+RELATED = 0.58
+FOUND, PRESENT = 0.27, 0.33
 
 _EXPLICIT = re.compile(
     r"(?i)\b(?:recuerda(?:me)?\s+que|acu[eé]rdate\s+de|ten\s+en\s+cuenta\s+que|ap[uú]nta(?:te|lo)?\b|no\s+(?:te\s+)?olvides|"
     r"memoriza|gu[aá]rda(?:te|lo)?\s+(?:que|en\s+(?:tu\s+)?memoria)|que\s+sepas\s+que|a\s+partir\s+de\s+ahora|de\s+ahora\s+en\s+adelante)"
 )
+_REMEMBER = re.compile(
+    r"(?i)(?:^|[.;:!¡\n]\s*|\b(?:y|jarvis,?|por\s+favor,?)\s+)(?:recuerda\s+que|acu[eé]rdate\s+de\s+que|no\s+(?:te\s+)?olvides\s+que|memoriza|"
+    r"ap[uú]nta(?:te|lo)?\s+(?:que|en\s+(?:tu\s+)?memoria)|gu[aá]rda(?:te|lo)?\s+(?:que|en\s+(?:tu\s+)?memoria)|a\s+partir\s+de\s+ahora|de\s+ahora\s+en\s+adelante)"
+)
+_ADDS = re.compile(r"(?i)\b(?:tambi[eé]n|adem[aá]s)\b")  # «también los jueves» se suma a lo anterior, no lo sustituye
 _SIGNAL = re.compile(
     r"(?i)\b(?:prefiero|me\s+gusta\w*|no\s+me\s+gusta\w*|odio|me\s+encanta\w*|siempre|nunca|suelo|mi|mis|soy|trabajo|vivo|estudio|tengo|"
     r"nuestr[oa]s?|hemos\s+decidido|he\s+decidido|decid[ií]\w*|vamos\s+a|quiero\s+que|usamos|uso|utilizo|ya\s+no|cambi[eéa]\w*|"
@@ -60,7 +68,9 @@ class Candidate(BaseModel):
         "project: datos de un proyecto; episodic: algo que ocurrió o se decidió"
     )
     subject: str = Field(description="De qué trata, en 2 a 5 palabras. Ejemplo: «editor de código»", max_length=80)
-    content: str = Field(description="Frase completa y autónoma en tercera persona", max_length=500)
+    content: str = Field(
+        description="Frase completa y autónoma en tercera persona. Empieza por «El usuario» si habla de él", max_length=500
+    )
     importance: int = Field(description="1 trivial, 5 útil, 8 importante, 10 esencial", ge=1, le=10)
     valid_until: str | None = Field(None, description="AAAA-MM-DD si deja de ser cierto en una fecha concreta")
 
@@ -71,6 +81,12 @@ class Extraction(BaseModel):
 
 
 class Verdict(BaseModel):
+    """Antes de decidir tiene que nombrar el dato que da cada uno: así no da por viejo un recuerdo válido porque se parezcan."""
+
+    model_config = ConfigDict(json_schema_extra=all_required)
+
+    old_about: str = Field("", description="Qué dato concreto da el ANTERIOR, en 2 a 6 palabras y sin el valor", max_length=80)
+    new_about: str = Field("", description="Qué dato concreto da el NUEVO, en 2 a 6 palabras y sin el valor", max_length=80)
     relation: Literal["duplicada", "actualiza", "contradice", "independiente"]
 
 
@@ -86,8 +102,28 @@ Ejemplos:
 «Al final vamos con PostgreSQL en vez de MySQL» → project, "base de datos", "Se decidió usar PostgreSQL en lugar de MySQL", 8"""
 
 
+RELATION_PROMPT = """Comparas dos recuerdos sobre la misma persona. Primero di qué dato concreto da cada uno, sin su valor. Después, «relation» dice qué hace el NUEVO respecto al ANTERIOR:
+- independiente: dan datos distintos, o los dos pueden ser ciertos a la vez.
+- duplicada: es el mismo dato con el mismo valor.
+- actualiza: es el mismo dato con un valor más reciente.
+- contradice: es el mismo dato y no pueden ser ciertos los dos.
+
+Ejemplos:
+«Su hermana se llama Eva» y «Su primo se llama Luis»: nombre de su hermana, nombre de su primo → independiente
+«Entra a trabajar a las nueve» y «Sale de trabajar a las cinco»: hora de entrada, hora de salida → independiente
+«El viaje es el 4 de mayo» y «La boda es el 9 de mayo»: día del viaje, día de la boda → independiente
+«Paga 500 euros por el garaje» y «Paga 650 euros por el garaje»: precio del garaje, precio del garaje → contradice
+«Va en coche al trabajo» y «Ahora va en metro»: cómo va al trabajo, cómo va al trabajo → actualiza
+«Le gusta el jazz» y «Es aficionado al jazz»: gusto musical, gusto musical → duplicada"""
+
+
 def is_explicit(text: str) -> bool:
     return bool(_EXPLICIT.search(text))
+
+
+def asks_to_remember(text: str) -> bool:
+    """«Recuerda que…» es un encargo. «Ten en cuenta que…» puede ser solo un matiz de lo que está pidiendo."""
+    return bool(_REMEMBER.search(text))
 
 
 def worth_reading(text: str) -> bool:
@@ -126,7 +162,14 @@ def grounded(content: str, said: str) -> bool:
     """¿Lo que se quiere recordar está en las palabras del usuario? Compara raíces: «mañanas» y «mañana» cuentan igual."""
     stems = {w[:5] for w in _normal(content).split() if (len(w) > 3 or w.isdigit()) and w not in _EMPTY}
     heard = {w[:5] for w in _normal(said).split()}
-    return bool(stems) and len(stems & heard) / len(stems) >= 0.5
+    return bool(stems) and len(stems & heard) / len(stems) >= 0.6
+
+
+def _essence(text: str) -> tuple[set[str], bool]:
+    """Raíces de las palabras con contenido y si la frase niega. «Por la mañana» y «por la tarde» se parecen un 97 %, pero no dicen lo mismo."""
+    words = _normal(text).split()
+    stems = {w[:5] for w in words if (len(w) > 2 or w.isdigit()) and w not in _EMPTY and w not in STOPWORDS}
+    return stems, bool({"no", "nunca", "sin", "tampoco", "jamas"} & set(words))
 
 
 def _normal(text: str) -> str:
@@ -262,20 +305,15 @@ class MemoryService:
         return sorted(found, key=lambda pair: -pair[1])[:4]
 
     async def _relation(self, old: Row, content: str, key: str, similarity: float) -> str:
-        if similarity >= DUPLICATE and set(re.findall(r"\d+", old["content"])) == set(re.findall(r"\d+", content)):
-            negation = re.compile(r"\b(?:no|nunca|ya no|sin|tampoco)\b")
-            if bool(negation.search(_normal(old["content"]))) == bool(negation.search(_normal(content))):
-                return "duplicada"
+        if similarity >= 0.85 and _essence(old["content"]) == _essence(content):
+            return "duplicada"
+        if _ADDS.search(content):
+            return "independiente"
         try:
             verdict = await self._models.structured(
                 "memory",
                 [
-                    Message(
-                        "system",
-                        "Comparas dos recuerdos sobre la misma persona. Responde qué hace el NUEVO respecto al ANTERIOR:\n"
-                        "duplicada: dice lo mismo. actualiza: es el mismo tema con un valor más reciente. "
-                        "contradice: no pueden ser ciertos a la vez. independiente: ambos pueden ser ciertos.",
-                    ),
+                    Message("system", RELATION_PROMPT),
                     Message("user", f"ANTERIOR: {old['content']}\nNUEVO: {content}"),
                 ],
                 Verdict,
@@ -376,6 +414,25 @@ class MemoryService:
         self._bus.emit("memory.saved", f"Recuerdo confirmado ({TYPE_NAMES[row['type']]})", actor="user", data={"memory_id": memory_id})
         return self.get(memory_id)
 
+    async def restore(self, memory_id: int) -> dict[str, Any]:
+        """Vuelve a dar por cierto un recuerdo sustituido o caducado. El modelo también se equivoca al comparar: esto lo deshace."""
+        row = self.get(memory_id)
+        if row["status"] not in ("superseded", "expired"):
+            raise Conflict("Ese recuerdo no estaba retirado")
+        vector = await self._embed(row["content"])
+        changes: Row = {"status": "active", "superseded_by": None, "stale": 0, "confidence": 0.95, "confirmed_at": now_iso()}
+        if row["valid_until"] and row["valid_until"] < today():
+            changes["valid_until"] = None
+        with self._db.tx():
+            self._db.update("memories", memory_id, {**changes, "updated_at": now_iso()})
+            if vector:
+                self._vectors.put("memories", [(memory_id, vector)])
+            self._log(memory_id, "recuperado", "sigue siendo cierto")
+        self._bus.emit(
+            "memory.restored", "Recuerdo recuperado: sigue siendo cierto", actor="user", category="decision", data={"memory_id": memory_id}
+        )
+        return self.get(memory_id)
+
     # ── Recuperar ────────────────────────────────────────────────────
     async def search(
         self,
@@ -385,7 +442,7 @@ class MemoryService:
         project_id: str | None = None,
         limit: int = 8,
         touch: bool = True,
-        min_similarity: float = 0.3,
+        min_similarity: float = FOUND,
     ) -> list[dict[str, Any]]:
         rankings: list[list[int]] = []
         words: set[int] = set()
@@ -438,7 +495,7 @@ class MemoryService:
             (project_id, max(1, limit // 2)),
         )
         chosen = {row["id"]: row for row in fixed}
-        for row in await self.search(query, project_id=project_id, limit=limit, min_similarity=0.4):
+        for row in await self.search(query, project_id=project_id, limit=limit, min_similarity=PRESENT):
             if len(chosen) < limit:
                 chosen.setdefault(row["id"], row)
         return list(chosen.values())
@@ -516,6 +573,8 @@ class MemoryService:
             self._db.update("memories", memory_id, {**allowed, "stale": 0, "confirmed_at": now_iso(), "updated_at": now_iso()})
             if vector:
                 self._vectors.put("memories", [(memory_id, vector)])
+            elif "content" in allowed:  # sin modelo ahora mismo: mejor sin vector (se completa luego) que con el del texto anterior
+                self._vectors.remove("memories", [memory_id])
             self._log(memory_id, "editado", f"antes: {row['content']}" if "content" in allowed else ", ".join(allowed))
         self._bus.emit("memory.updated", "Recuerdo editado", actor="user", data={"memory_id": memory_id})
         return self.get(memory_id)
@@ -576,6 +635,7 @@ class MemoryService:
                     source_id=message_id,
                     source_excerpt=user_text,
                     explicit=explicit,
+                    unverified=not grounded(candidate.content, user_text),  # lo que el modelo añade de su cosecha no se da por cierto
                     actor="jarvis",
                 )
         return extraction.title.strip().strip('.«»"') if wants_title else None

@@ -388,6 +388,23 @@ def _number(value: Any) -> float:
         raise Invalid(f"«{value}» no es un número") from None
 
 
+def _wildcard(pattern: str, text: str) -> bool:
+    """Comodines * y ?, sin expresiones regulares: con un texto preparado para ello, esas pueden no terminar nunca."""
+    p = t = 0
+    star, mark = -1, 0
+    while t < len(text):
+        if p < len(pattern) and pattern[p] == "*":
+            star, mark, p = p, t, p + 1
+        elif p < len(pattern) and pattern[p] in ("?", text[t]):
+            p, t = p + 1, t + 1
+        elif star >= 0:  # el último * se come una letra más
+            mark += 1
+            p, t = star + 1, mark
+        else:
+            return False
+    return set(pattern[p:]) <= {"*"}
+
+
 def compare(left: Any, op: str, right: Any) -> bool:
     match op:
         case "exists":
@@ -405,9 +422,7 @@ def compare(left: Any, op: str, right: Any) -> bool:
         case "lt":
             return _number(left) < _number(right)
         case "matches":
-            # Patrón con comodines (* y ?), no expresión regular: imposible de colgar con un texto malicioso.
-            pattern = re.escape(_plain(right)).replace(r"\*", ".*").replace(r"\?", ".")
-            return re.fullmatch(pattern, _plain(left)[:2000], re.S) is not None
+            return _wildcard(_plain(right), _plain(left)[:2000])
     raise Invalid(f"Comparación desconocida: {op}")
 
 

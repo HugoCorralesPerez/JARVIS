@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Check, Ellipsis, Eraser, Trash2, TriangleAlert, X } from 'lucide-react'
+import { ArrowDownToLine, Check, Ellipsis, Eraser, RotateCcw, Trash2, TriangleAlert, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { api, query } from '../lib/api'
@@ -11,6 +11,7 @@ import { Area, Button, confirm, cx, Draft, Empty, Field, IconButton, Input, Item
 
 const TYPES = Object.entries(MEMORY_TYPE).map(([value, t]) => ({ value, label: t.name }))
 const changed = () => refresh('/memories', '/overview')
+const restore = (id: number) => attempt(api.post(`/memories/${id}/restore`).then(changed), 'Recuperado: vuelve a tenerlo en cuenta')
 
 const STATE: Partial<Record<Memory['status'], string>> = { superseded: 'Sustituido', expired: 'Caducado', proposed: 'Sin confirmar', conflict: 'En conflicto' }
 
@@ -218,7 +219,16 @@ function MemoryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
       <Load of={memory}>
         {(m) => (
           <div className="stack" style={{ gap: 20 }}>
-            {m.status !== 'active' && <Note tone="caution">{STATE[m.status]}: JARVIS no lo usa en sus respuestas.</Note>}
+            {m.status !== 'active' && (
+              <Note tone="caution">
+                {STATE[m.status]}: JARVIS no lo usa en sus respuestas.
+                {(m.status === 'superseded' || m.status === 'expired') && (
+                  <Button size="s" icon={RotateCcw} style={{ marginTop: 10 }} onClick={() => restore(m.id)}>
+                    Sigue siendo cierto
+                  </Button>
+                )}
+              </Note>
+            )}
             <Field label="Lo que recuerda">
               <Draft multiline value={m.content} maxLength={600} onSave={(content) => edit({ content })} />
             </Field>
@@ -272,8 +282,13 @@ function MemoryDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                 <p className="sub">Lo que sustituyó</p>
                 <ul className="stack soft" style={{ gap: 6 }}>
                   {m.previous.map((p) => (
-                    <li key={p.id}>
-                      <span className="struck">{p.content}</span> <span className="small dim">{date(p.updated_at)}</span>
+                    <li key={p.id} className="row">
+                      <span className="grow">
+                        <span className="struck">{p.content}</span> <span className="small dim">{date(p.updated_at)}</span>
+                      </span>
+                      <Button size="s" icon={RotateCcw} title="Los dos son ciertos: recupera también este recuerdo" onClick={() => restore(p.id)}>
+                        Sigue siendo cierto
+                      </Button>
                     </li>
                   ))}
                 </ul>

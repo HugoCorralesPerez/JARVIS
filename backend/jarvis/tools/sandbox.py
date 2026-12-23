@@ -22,12 +22,14 @@ import psutil
 
 from ..core.config import Config
 from ..core.errors import Denied, Invalid, Unavailable
+from .workspace import service_folder
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 DEVELOPER = "/Library/Developer/CommandLineTools"
 MAX_OUTPUT = 200_000
 MAX_MEMORY = 2 * 1024**3
 MAX_PROCESSES = 48
+SPARE_PROCESSES = 150  # tope que impone el propio sistema mientras el vigilante reacciona
 
 _COREUTILS = ("ls", "cat", "head", "tail", "wc", "grep", "find", "sort", "uniq", "diff", "cut", "stat", "du")
 _GIT_READ = {"status", "diff", "log", "show", "blame", "ls-files", "shortlog", "rev-parse", "grep", "describe"}
@@ -38,9 +40,17 @@ PROFILE = """
 (deny default)
 (allow process-fork)
 (allow signal (target same-sandbox))
+; «deny default» no alcanza a estas operaciones: hay que nombrarlas. Sin ellas, un programa aislado puede leer los
+; argumentos y las variables de entorno de tus otros programas, donde a veces hay claves, y el número de serie del Mac.
+(deny process-info* iokit-get-properties nvram*)
 (allow process-info* (target same-sandbox))
-(allow sysctl-read)
-(allow user-preference-read)
+(allow sysctl-read
+  (sysctl-name-prefix "hw.") (sysctl-name-prefix "kern.os") (sysctl-name "kern.version") (sysctl-name "kern.hostname")
+  (sysctl-name "kern.argmax") (sysctl-name "kern.maxproc") (sysctl-name "kern.maxfilesperproc") (sysctl-name "kern.ngroups")
+  (sysctl-name "kern.boottime") (sysctl-name "kern.usrstack64") (sysctl-name "kern.secure_kernel")
+  (sysctl-name "kern.iossupportversion") (sysctl-name "sysctl.proc_cputype") (sysctl-name "vm.loadavg"))
+; Sin esto, un proceso podría salirse de su grupo y seguir vivo después de detener el programa.
+(deny syscall-unix (syscall-number SYS_setsid SYS_setpgid))
 (allow ipc-posix-sem)
 (allow mach-lookup
   (global-name "com.apple.system.opendirectoryd.libinfo")
@@ -50,12 +60,13 @@ PROFILE = """
 (allow file-read*
   (subpath "/usr/lib") (subpath "/usr/share") (subpath "/System/Library") (subpath "/System/Cryptexes")
   (subpath "/System/Volumes/Preboot/Cryptexes") (subpath "/private/var/db/timezone") (subpath "/private/var/db/dyld")
-  (subpath "/Library/Apple/System/Library") (literal "/private/etc/localtime")
+  (subpath "/Library/Apple/System/Library") (literal "/private/etc/localtime") (literal "/private/etc/apache2/mime.types")
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/random") (literal "/dev/urandom") (subpath "/dev/fd"))
 (allow file-write-data (literal "/dev/null") (subpath "/dev/fd"))
 {exec_rules}
 {read_rules}
-(deny file-read* (subpath (param "PRIVATE")) (regex #"/\\.(env|ssh|aws|gnupg|netrc|npmrc|pypirc|git-credentials)(/|$)")
+(deny file-read* (subpath (param "PRIVATE")) (regex #"/\\.env(\\.[^/]+)?$")
+  (regex #"/\\.(ssh|aws|gnupg|netrc|npmrc|pypirc|git-credentials)(/|$)") (regex #"/([Kk]eychains|credentials|credentials\\.json)(/|$)")
   (regex #"/id_(rsa|dsa|ecdsa|ed25519)$") (regex #"\\.(pem|key|p12|pfx|keychain|keychain-db)$"))
 (allow file-read* file-write* (subpath (param "WORKSPACE")))
 (deny network*)
@@ -198,11 +209,10 @@ class Sandbox:
         if not os.path.exists(SANDBOX_EXEC) or not self.python.exists():
             raise Unavailable("El entorno aislado no está disponible: ejecuta «./jarvis setup»", code="sandbox_missing")
         workspace = workspace.resolve()
-        scratch = workspace / ".tmp"
-        scratch.mkdir(parents=True, exist_ok=True)
+        scratch = service_folder(workspace, ".tmp")
         profile, params = self._profile(workspace, read_folders or [])
         definitions = [part for key, value in params.items() for part in ("-D", f"{key}={value}")]
-        limits = 'ulimit -c 0; ulimit -t "$1"; ulimit -f "$2"; ulimit -n 256; shift 2; exec "$@"'
+        limits = 'ulimit -c 0; ulimit -t "$1"; ulimit -f "$2"; ulimit -u "$3"; ulimit -n 256; shift 3; exec "$@"'
         full = [
             "/bin/sh",
             "-c",
@@ -210,6 +220,7 @@ class Sandbox:
             "jarvis-sandbox",
             str(int(timeout_s) + 5),
             str(256 * 1024 * 2),  # 256 MB
+            str(len(psutil.pids()) + SPARE_PROCESSES),
             SANDBOX_EXEC,
             "-p",
             profile,
@@ -228,7 +239,8 @@ class Sandbox:
         )
         assert process.stdout and process.stderr
         stopped = ""
-        readers = [asyncio.create_task(self._drain(s)) for s in (process.stdout, process.stderr)]
+        kept: tuple[list[bytes], list[bytes]] = ([], [])
+        readers = [asyncio.create_task(self._drain(s, k)) for s, k in zip((process.stdout, process.stderr), kept, strict=True)]
         guard = asyncio.create_task(self._guard(process.pid))
         waiter = asyncio.create_task(process.wait())
         try:
@@ -237,8 +249,10 @@ class Sandbox:
                 stopped = guard.result() if guard in done else f"detenido al superar {timeout_s:.0f} s"
                 self._kill(process.pid)
             await waiter
-            self._kill(process.pid)  # hijos que hayan quedado sueltos
-            stdout, stderr = await asyncio.wait_for(asyncio.gather(*readers), 5)
+            self._kill(process.pid)  # hijos que hayan quedado sueltos: comparten grupo y no pueden salirse de él
+            _, open_pipes = await asyncio.wait(readers, timeout=5)
+            for reader in open_pipes:
+                reader.cancel()
         except BaseException:
             self._kill(process.pid)
             for task in (*readers, waiter):
@@ -248,40 +262,51 @@ class Sandbox:
             guard.cancel()
         return SandboxResult(
             exit_code=process.returncode if process.returncode is not None else -1,
-            stdout=stdout,
-            stderr=stderr,
+            stdout=self._text(kept[0]),
+            stderr=self._text(kept[1]),
             stopped=stopped,
             duration_ms=int((time.perf_counter() - started) * 1000),
         )
 
     @staticmethod
-    async def _drain(stream: asyncio.StreamReader) -> str:
-        kept: list[bytes] = []
+    async def _drain(stream: asyncio.StreamReader, kept: list[bytes]) -> None:
+        """Lee hasta el final aunque solo se guarde el principio: si no, el programa se quedaría esperando."""
         size = 0
         while chunk := await stream.read(65536):
             if size < MAX_OUTPUT:
                 kept.append(chunk[: MAX_OUTPUT - size])
             size += len(chunk)
-        text = b"".join(kept).decode("utf-8", errors="replace")
-        return text + (f"\n[… salida recortada: {size} bytes en total …]" if size > MAX_OUTPUT else "")
+        if size > MAX_OUTPUT:
+            kept.append(f"\n[… salida recortada: {size} bytes en total …]".encode())
 
     @staticmethod
-    async def _guard(pid: int) -> str:
+    def _text(kept: list[bytes]) -> str:
+        return b"".join(kept).decode("utf-8", errors="replace")
+
+    @staticmethod
+    def _family(group: int) -> list[int]:
+        """Todos los procesos del grupo, también los que su padre haya dejado huérfanos."""
+        members = []
+        for pid in psutil.pids():
+            try:
+                if os.getpgid(pid) == group:
+                    members.append(pid)
+            except (ProcessLookupError, PermissionError):
+                continue
+        return members
+
+    @classmethod
+    async def _guard(cls, group: int) -> str:
         """Vigila memoria y número de procesos: macOS no aplica esos límites por sí solo."""
         while True:
             await asyncio.sleep(0.4)
-            try:
-                root = psutil.Process(pid)
-                family = [root, *root.children(recursive=True)]
-            except psutil.NoSuchProcess:
-                await asyncio.sleep(3600)
-                continue
+            family = cls._family(group)
             if len(family) > MAX_PROCESSES:
                 return f"detenido por crear más de {MAX_PROCESSES} procesos"
             memory = 0
-            for member in family:
+            for pid in family:
                 try:
-                    memory += member.memory_info().rss
+                    memory += psutil.Process(pid).memory_info().rss
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
             if memory > MAX_MEMORY:

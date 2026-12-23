@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from dataclasses import asdict
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -20,7 +21,7 @@ from ..tools.approvals import fingerprint
 from ..tools.registry import SourceRegistry
 from ..tools.workspace import Workspace
 from . import prompts
-from .plan import Audit, MissionPlan, MissionTask, Recovery, plan_shape, verify
+from .plan import Audit, MissionPlan, MissionTask, Recovery, plan_shape, requested_files, verify
 
 if TYPE_CHECKING:
     from ..core.services import Services
@@ -40,6 +41,9 @@ HINTS = (
     ("strategist", ("plan", "estrategia", "prioridad", "riesgo", "hoja de ruta", "lanzamiento")),
     ("manager", ("tareas", "proyecto", "plazo", "seguimiento")),
 )
+
+
+REVIEW = re.compile(r"(?i)\b(?:revis|audit|comprueb|comprob|verifi|contrast|valid|corrig|correg)")
 
 
 Rows = list[dict[str, Any]]
@@ -460,7 +464,8 @@ class MissionService:
         self._s.runner.record(run_id, task_id, agent_id, type, title, content)
 
     async def _plan(self, run: dict[str, Any], control: RunControl, feedback: str = "") -> None:
-        agents = self._s.agents.workers()
+        # El Auditor ya revisa cada resultado: solo entra en el plan si lo que se pide es precisamente revisar algo.
+        agents = [a for a in self._s.agents.workers() if a["id"] != "auditor" or REVIEW.search(run["goal"])] or self._s.agents.workers()
         offered = {a["id"]: self._s.runner.offered(a) for a in agents}
         known = [f"- {m['content']}" for m in await self._s.memory.context(run["goal"], run["project_id"])]
         request = [f"OBJETIVO\n{run['goal']}"]
@@ -473,11 +478,12 @@ class MissionService:
             request.append("DOCUMENTOS EN LA BASE DE CONOCIMIENTO\n" + ", ".join(d["title"] for d in documents))
         if files := self._workspace(run).listing(30):
             request.append("ARCHIVOS EN EL ESPACIO DE TRABAJO\n" + ", ".join(files))
+        wanted = self._wanted(run)
         if feedback:
             request.append(f"EL USUARIO RECHAZÓ EL PLAN ANTERIOR Y PIDE\n{feedback}\n\nPLAN ANTERIOR\n{dumps(run['plan'])[:3000]}")
         messages = [Message("system", prompts.PLANNER.format(team=prompts.team(agents, offered))), Message("user", "\n\n".join(request))]
         try:
-            shape = plan_shape([a["id"] for a in agents])
+            shape = plan_shape([a["id"] for a in agents], wanted)
             plan = MissionPlan.model_validate(
                 (
                     await control.guard(
@@ -496,7 +502,7 @@ class MissionService:
         except JarvisError as error:
             if isinstance(error, (RunPaused, RunCancelled)):
                 raise
-            plan = self._fallback(run["goal"], {a["id"] for a in agents})
+            plan = self._fallback(run["goal"], {a["id"] for a in agents}, wanted)
             self._note(
                 run["id"],
                 "decision",
@@ -508,8 +514,13 @@ class MissionService:
             )
         self._store_plan(run["id"], plan)
 
+    def _wanted(self, run: dict[str, Any]) -> Strings:
+        """Archivos que se han pedido por su nombre y que todavía no existen."""
+        there = {f.name for f in self._workspace(run).files()} | {d["filename"] for d in self._s.knowledge.list()}
+        return [name for name in requested_files(run["goal"]) if Path(name).name not in there]
+
     @staticmethod
-    def _fallback(goal: str, available: set[str]) -> MissionPlan:
+    def _fallback(goal: str, available: set[str], wanted: Strings) -> MissionPlan:
         text = goal.lower()
         scores = {agent: sum(word in text for word in words) for agent, words in HINTS if agent in available}
         best = max(scores, key=lambda k: scores[k], default="")
@@ -523,7 +534,7 @@ class MissionService:
                     agent=agent,
                     instructions=clip(goal, 2400).ljust(15),
                     depends_on=[],
-                    deliverable="Una respuesta completa al objetivo",
+                    deliverable=" y ".join(wanted) or "Una respuesta completa al objetivo",
                 )
             ],
         )
@@ -637,7 +648,7 @@ class MissionService:
         ctx.on_wait = lambda active: self._on_wait(run_id, task_id, active)
         state = loads(self._db.value("SELECT state FROM run_tasks WHERE id = ?", (task_id,)))
         criteria = (run["plan"] or {}).get("success_criteria", [])
-        inputs = [tasks[d] for d in task["depends_on"]]
+        inputs = self._inputs(task, tasks)
         brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40))
         attempts, waits = task["attempts"], 0
         messages: list[Message] | None = None
@@ -737,6 +748,18 @@ class MissionService:
             attempts, maximum = 0, 1
             self._s.runner.message(run_id, task_id, "jarvis", agent["id"], "assignment", brief)
 
+    @staticmethod
+    def _inputs(task: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> Rows:
+        """Lo que han hecho las tareas anteriores: primero de las que depende y después las que hicieron falta para esas."""
+        found: dict[str, dict[str, Any]] = {}
+        queue = list(task["depends_on"])
+        while queue:
+            key = queue.pop(0)
+            if key not in found:
+                found[key] = tasks[key]
+                queue += tasks[key]["depends_on"]
+        return list(found.values())
+
     def _on_wait(self, run_id: str, task_id: str, active: bool) -> None:
         self._waiting[run_id] = max(0, self._waiting.get(run_id, 0) + (1 if active else -1))
         self._task(task_id, run_id, status="waiting_approval" if active else "running")
@@ -756,7 +779,6 @@ class MissionService:
         failed = [c for c in checks if not c["ok"]]
         audit = Audit(
             approved=not failed,
-            score=100 if not failed else 30,
             issues=[f"{c['name']}: {c['detail'] or 'no se cumple'}" for c in failed],
             corrections="; ".join(f"Resuelve esto: {c['name']} ({c['detail']})" for c in failed),
         )
@@ -780,8 +802,8 @@ class MissionService:
                 )
                 reviewed = True
                 audit = Audit(
+                    points=opinion.points,
                     approved=opinion.approved and not failed,
-                    score=min(opinion.score, 40) if failed else opinion.score,
                     issues=[*audit.issues, *opinion.issues],
                     corrections="; ".join(filter(None, [audit.corrections, opinion.corrections])),
                 )
@@ -789,14 +811,15 @@ class MissionService:
                 raise
             except JarvisError as error:
                 self._note(run["id"], "error", "El auditor no pudo opinar", {"error": error.message}, "auditor", task["id"])
-        summary = ("Aprobado" if audit.approved else "Necesita correcciones") + f" ({audit.score}/100)"
+        met = [*(c["ok"] for c in checks), *(p.met for p in audit.points)]
+        summary = ("Aprobado" if audit.approved else "Necesita correcciones") + (f" ({sum(met)} de {len(met)} puntos)" if met else "")
         self._note(
             run["id"],
             "audit",
             f"{summary}: {task['title']}",
             {
                 "approved": audit.approved,
-                "score": audit.score,
+                "points": [p.model_dump() for p in audit.points],
                 "issues": audit.issues,
                 "corrections": audit.corrections,
                 "checks": checks,
@@ -888,9 +911,11 @@ class MissionService:
         reservations += [
             f"{t['title']}: {issue}" for t in done if t["audit"] and not t["audit"]["approved"] for issue in t["audit"]["issues"]
         ]
+        reservations += [f"Pediste {name} y no se ha creado" for name in self._wanted(run)]
         if len(tasks) == 1:
             text = tasks[0]["output"]
-            audit = {k: tasks[0]["audit"][k] for k in ("approved", "score", "issues", "corrections")} if tasks[0]["audit"] else None
+            shown = ("points", "checks", "approved", "issues", "corrections")
+            audit = {k: tasks[0]["audit"].get(k, []) for k in shown} if tasks[0]["audit"] else None
         else:
             text, audit = await self._synthesize(run, tasks, reservations, control)
         if reservations and audit:
@@ -948,7 +973,7 @@ class MissionService:
             self._note(
                 run["id"],
                 "audit",
-                f"Auditoría final: {'aprobada' if opinion.approved else 'con reparos'} ({opinion.score}/100)",
+                f"Auditoría final: {'aprobada' if opinion.approved else 'con reparos'}",
                 audit,
                 "auditor",
             )

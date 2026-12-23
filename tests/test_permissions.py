@@ -174,6 +174,50 @@ async def test_un_enlace_simbolico_no_abre_la_puerta(jarvis, tmp_path):
         assert not done.ok and "no leer" not in done.text
 
 
+async def test_buscar_y_listar_no_siguen_enlaces(jarvis, tmp_path):
+    """Un programa aislado puede crear el enlace; quien busca es JARVIS, que no está aislado."""
+    (tmp_path / "secreto.txt").write_text("numero de la caja: 4471")
+    ctx = context(jarvis)
+    (ctx.workspace.root / "apunte.txt").symlink_to(tmp_path / "secreto.txt")
+    (ctx.workspace.root / "todo").symlink_to(tmp_path)
+    (ctx.workspace.root / "real.txt").write_text("la caja está en el taller")
+    found = await jarvis.executor.execute(call("files_search", text="caja"), ctx)
+    assert "real.txt:1" in found.text and "4471" not in found.text
+    listed = await jarvis.executor.execute(call("files_list"), ctx)
+    assert listed.text.startswith("real.txt") and "apunte" not in listed.text
+
+
+@pytest.mark.parametrize("trap", [".informe.md.parcial", ".tmp", ".papelera", "informes"])
+async def test_un_enlace_preparado_no_desvia_la_escritura(jarvis, tmp_path, trap):
+    outside = tmp_path / "personal"
+    outside.mkdir()
+    (outside / "perfil").write_text("intacto")
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    ctx = context(jarvis)
+    root = ctx.workspace.root
+    (root / trap).symlink_to(outside / "perfil" if trap.endswith(".parcial") else outside)
+    await jarvis.executor.execute(call("files_write", path="informe.md", content="# Hola"), ctx)
+    await jarvis.executor.execute(call("files_write", path="informes/a.md", content="# Hola"), ctx)
+    await jarvis.executor.execute(call("code_run", code="print(1)"), ctx)
+    job = asyncio.create_task(jarvis.executor.execute(call("files_delete", path="informe.md"), ctx))
+    jarvis.approvals.decide((await approval(jarvis))["id"], True)
+    assert (await job).ok
+    assert [p.name for p in outside.iterdir()] == ["perfil"] and (outside / "perfil").read_text() == "intacto"
+
+
+async def test_una_busqueda_imposible_se_corta_sin_parar_jarvis(jarvis, monkeypatch):
+    monkeypatch.setattr("jarvis.tools.builtin.files.SEARCH_S", 1.5)
+    ctx = context(jarvis)
+    (ctx.workspace.root / "a.txt").write_text("a" * 1500 + "!")
+    job = asyncio.create_task(jarvis.executor.execute(call("files_search", text="(a+)+$"), ctx))
+    beats = 0
+    while not job.done():
+        await asyncio.sleep(0.05)
+        beats += 1
+    assert beats > 15, "mientras busca, el resto de JARVIS tiene que seguir respondiendo"
+    assert (await job).status == "error" and "más sencillo" in (await job).text
+
+
 async def test_carpeta_autorizada_es_de_solo_lectura_y_sin_credenciales(jarvis, tmp_path):
     folder = tmp_path / "mis-docs"
     (folder / ".ssh").mkdir(parents=True)
@@ -192,6 +236,10 @@ async def test_los_datos_internos_no_se_leen_ni_autorizando_su_carpeta(jarvis):
     jarvis.settings.update("permissions", {"read_folders": [str(jarvis.config.data_dir.parent)]})
     done = await jarvis.executor.execute(call("files_read", path=str(jarvis.config.db_path)), context(jarvis))
     assert done.code == "path_protected"
+    (jarvis.config.logs_dir / "x.log").write_text("dato interno")
+    (jarvis.config.data_dir.parent / "fuera.txt").write_text("dato normal")
+    found = await jarvis.executor.execute(call("files_search", text="dato", path=str(jarvis.config.data_dir.parent)), context(jarvis))
+    assert "dato normal" in found.text and "dato interno" not in found.text
 
 
 async def test_parametros_invalidos_y_herramienta_inexistente_se_explican(jarvis):

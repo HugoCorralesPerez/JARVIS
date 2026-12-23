@@ -11,6 +11,7 @@ from ..core.db import Database
 from ..core.errors import Denied, NotFound
 from ..core.events import EventBus
 from ..core.util import new_id, now_iso
+from .workspace import write_file
 
 if TYPE_CHECKING:
     from ..projects.service import ProjectService
@@ -93,9 +94,9 @@ class ArtifactStore:
     def write_report(self, projects: ProjectService, project_id: str, agent_id: str, **owner: Any) -> tuple[dict[str, Any], str]:
         """Guarda el informe del proyecto en su carpeta. Devuelve el archivo registrado y su texto."""
         project, text = projects.get(project_id), projects.report(project_id)
-        path = projects.workspace(project_id) / "informes" / f"informe-{projects.report_stamp()}.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
+        root = projects.workspace(project_id)
+        path = root / "informes" / f"informe-{projects.report_stamp()}.md"
+        write_file(root, path, text)
         artifact = self.register(path, agent_id=agent_id, title=f"Informe de {project['name']}", project_id=project_id, **owner)
         return artifact, text
 

@@ -195,6 +195,12 @@ async def confirm(s: S, memory_id: int) -> dict[str, Any]:
     return s.memory.confirm(memory_id)
 
 
+@router.post("/memories/{memory_id}/restore", tags=["Memoria"])
+async def restore(s: S, memory_id: int) -> dict[str, Any]:
+    """Recupera un recuerdo sustituido o caducado que sigue siendo cierto."""
+    return await s.memory.restore(memory_id)
+
+
 @router.post("/memories/{memory_id}/resolve", tags=["Memoria"])
 async def resolve(s: S, memory_id: int, body: Resolve) -> dict[str, Any]:
     return s.memory.resolve(memory_id, body.keep)

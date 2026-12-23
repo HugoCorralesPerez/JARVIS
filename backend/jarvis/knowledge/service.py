@@ -25,6 +25,7 @@ from .parsers import SUPPORTED, extract
 log = logging.getLogger("jarvis.knowledge")
 
 MAX_SIZE = 100 * 1024**2
+ALIKE = 0.23  # medido con EmbeddingGemma: una consulta ajena no pasa de 0,22; una pertinente ronda 0,40 y baja hasta 0,25
 BATCH = 16
 
 
@@ -296,7 +297,7 @@ class KnowledgeService:
         hits = []
         for chunk_id, score in ranked:
             # Un vecino vectorial siempre existe; sin palabras en común se exige parecido real.
-            if chunk_id not in words and similarity.get(chunk_id, 0) < 0.35:
+            if chunk_id not in words and similarity.get(chunk_id, 0) < ALIKE:
                 continue
             row = self._db.one(
                 "SELECT c.id AS chunk_id, c.seq, c.text, c.heading, c.page, d.id AS document_id, d.title, d.filename, "
@@ -310,7 +311,7 @@ class KnowledgeService:
                         "score": round(score, 5),
                         "similarity": round(similarity.get(chunk_id, 0), 3),
                         "match": "ambas"
-                        if chunk_id in words and chunk_id in similarity
+                        if chunk_id in words and similarity.get(chunk_id, 0) >= ALIKE
                         else "palabras"
                         if chunk_id in words
                         else "significado",

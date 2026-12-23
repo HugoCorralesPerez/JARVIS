@@ -23,10 +23,15 @@ class WebError(JarvisError):
     code, status = "web_error", 502
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
-    if isinstance(ip, ipaddress.IPv6Address):
+    if isinstance(ip, ipaddress.IPv6Address):  # algunas direcciones IPv6 llevan dentro una IPv4, que es la que cuenta
         embedded = ip.ipv4_mapped or ip.sixtofour or (ip.teredo[1] if ip.teredo else None)
+        if ip in NAT64:
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if embedded:
             ip = embedded
     return ip.is_global and not ip.is_multicast and not ip.is_reserved

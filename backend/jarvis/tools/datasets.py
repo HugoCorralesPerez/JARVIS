@@ -101,14 +101,18 @@ class Dataset:
         con = self._duck = duckdb.connect(":memory:", config={"memory_limit": "1GB", "threads": 4})
         con.execute("SET autoinstall_known_extensions = false")
         suffix = self.path.suffix.lower()
-        if suffix in (".csv", ".tsv"):
-            self._load_csv(con, "datos", self.path)
-        elif suffix == ".parquet":
-            con.execute("CREATE TABLE datos AS SELECT * FROM read_parquet(?)", [str(self.path)])
-        elif suffix in (".json", ".jsonl", ".ndjson"):
-            con.execute("CREATE TABLE datos AS SELECT * FROM read_json_auto(?)", [str(self.path)])
-        else:
-            self._load_excel(con)
+        with tempfile.TemporaryDirectory(prefix="jarvis-datos-") as folder:
+            # DuckDB trata *, ? y [ ] como comodines y podría abrir otros archivos: siempre recibe un nombre neutro.
+            source = Path(folder) / f"datos{suffix}"
+            source.symlink_to(self.path)
+            if suffix in (".csv", ".tsv"):
+                self._load_csv(con, "datos", source)
+            elif suffix == ".parquet":
+                con.execute("CREATE TABLE datos AS SELECT * FROM read_parquet(?)", [str(source)])
+            elif suffix in (".json", ".jsonl", ".ndjson"):
+                con.execute("CREATE TABLE datos AS SELECT * FROM read_json_auto(?)", [str(source)])
+            else:
+                self._load_excel(con)
         con.execute("SET enable_external_access = false")
         con.execute("SET lock_configuration = true")
 

@@ -6,12 +6,14 @@ lo que cambia (hora, recuerdos, documentos) viaja pegado al último mensaje.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..core.util import clip, estimate_tokens, loads, local_now, one_line
 from ..knowledge.service import cite
 from ..llm.base import Message
+from ..memory.service import asks_to_remember
 
 if TYPE_CHECKING:
     from ..core.services import Services
@@ -68,12 +70,19 @@ def _attachments(services: Services, documents: list[dict[str, Any]], sources: S
     return "\n\n".join(parts)
 
 
+def nudges(text: str, tools: Sequence[str]) -> list[str]:
+    """Lo que un modelo pequeño pasa por alto si no se le dice justo en ese momento."""
+    if "memory_save" in tools and asks_to_remember(text):
+        return ["El usuario te pide que recuerdes algo: guárdalo ahora con memory_save y después confírmaselo en una frase."]
+    return []
+
+
 async def _related(services: Services, text: str) -> str:
     """Pista barata para que el modelo sepa que hay documentos sobre el tema. La lectura la decide él."""
     if len(text) < 12:
         return ""
     hits = await services.knowledge.search(text, limit=3)
-    strong = [h for h in hits if h["match"] == "ambas" or h["similarity"] >= 0.5]
+    strong = [h for h in hits if h["similarity"] >= 0.3]  # medido: una pregunta ajena a los documentos no pasa de 0,22
     if not strong:
         return ""
     titles = "; ".join(dict.fromkeys(cite(h) for h in strong))
@@ -91,14 +100,14 @@ async def build(
     staged: dict[str, str],
     sources: SourceRegistry,
     room: int,
-    has_knowledge: bool,
+    tools: Sequence[str],
     extra: str = "",
 ) -> Turn:
     """`room` son los tokens disponibles para historial y contexto."""
     text = user["content"]
     memories = [] if conversation["private"] else await services.memory.context(text, conversation["project_id"])
     now = local_now()
-    context = [f"Hora: {now:%H:%M}."]
+    context = [f"Hora: {now:%H:%M}.", *nudges(text, tools)]
     if extra:
         context.append(extra)
     if memories:
@@ -107,7 +116,7 @@ async def build(
         context.append(_project_brief(services, conversation["project_id"]))
     if documents:
         context.append(_attachments(services, documents, sources, staged))
-    elif has_knowledge and (hint := await _related(services, text)):
+    elif "knowledge_search" in tools and (hint := await _related(services, text)):
         context.append(hint)
     final = Message("user", f"<contexto>\n{chr(10).join(context)}\n</contexto>\n\n{text}")
 

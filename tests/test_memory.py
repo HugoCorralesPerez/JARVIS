@@ -6,6 +6,7 @@ import pytest
 from conftest import MEMORY_FIELD, until
 
 from jarvis.bootstrap import build
+from jarvis.core.errors import Conflict
 from jarvis.core.util import iso, utcnow
 from jarvis.projects.service import ProjectIn
 
@@ -41,6 +42,26 @@ async def test_un_dato_nuevo_explicito_sustituye_al_anterior_y_conserva_el_histo
     assert active == ["El usuario vive en Bilbao"]
     assert jarvis.memory.detail(new["memory"]["id"])["previous"][0]["content"] == "El usuario vive en Valencia"
     assert all("Valencia" not in m["content"] for m in await jarvis.memory.search("dónde vive"))
+
+
+async def test_se_puede_recuperar_un_recuerdo_que_se_dio_por_viejo_sin_serlo(jarvis, model):
+    """El modelo confunde a veces dos datos parecidos (el perro y la gata): el usuario lo deshace y valen los dos."""
+    model.wants("relation", {"relation": "contradice"})
+    old = (await jarvis.memory.remember("Tiene un perro llamado Toby", subject="mascota"))["memory"]["id"]
+    new = (await jarvis.memory.remember("Tiene una gata llamada Luna", subject="mascota"))["memory"]["id"]
+    assert not await jarvis.memory.search("perro Toby")
+    restored = await jarvis.memory.restore(old)
+    assert restored["status"] == "active" and restored["superseded_by"] is None
+    assert {m["id"] for m in jarvis.memory.list(status="active")} == {old, new} and jarvis.memory.detail(new)["previous"] == []
+    assert (await jarvis.memory.search("perro Toby"))[0]["id"] == old
+    with pytest.raises(Conflict):
+        await jarvis.memory.restore(old)
+
+
+async def test_lo_que_se_anade_con_tambien_no_sustituye_a_nada(jarvis, model):
+    model.wants("relation", {"relation": "actualiza"})
+    await jarvis.memory.remember("Da clases de cerámica los martes", subject="clases")
+    assert (await jarvis.memory.remember("Da clases de cerámica también los jueves", subject="clases"))["action"] == "created"
 
 
 @pytest.mark.parametrize(("keep", "expected"), [("new", {"Bilbao"}), ("old", {"Valencia"}), ("both", {"Bilbao", "Valencia"})])
@@ -137,6 +158,29 @@ async def test_desactivar_la_memoria_deja_de_usarla(jarvis):
     assert await jarvis.memory.context("viajar")
     jarvis.settings.update("memory", {"enabled": False})
     assert await jarvis.memory.context("viajar") == []
+
+
+async def test_lo_que_el_modelo_anade_de_su_cosecha_queda_pendiente(jarvis, model):
+    """Caso real con Qwen 3.5 4B: a «los viernes por la tarde no trabajo» le añadió «trabaja de lunes a jueves»."""
+    said = "Recuerda que los viernes por la tarde no trabajo"
+
+    async def learn(content: str) -> str:
+        model.wants(MEMORY_FIELD, {"title": "Horario", "memories": [{"content": content, "type": "semantic", "subject": content[-20:], "importance": 8}]})
+        await jarvis.memory.learn(user_text=said, message_id="msg_1", project_id=None, wants_title=False)
+        return next(m["status"] for m in jarvis.memory.list() if m["content"] == content)
+
+    assert await learn("El usuario trabaja de lunes a jueves, pero no trabaja los viernes por la tarde") == "proposed"
+    assert await learn("El usuario no trabaja los viernes por la tarde") == "active"
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Recuerda que los viernes por la tarde no trabajo.", True), ("JARVIS, recuerda que soy celíaco", True), ("Hola. Recuerda que mi hija se llama Ana", True),
+    ("A partir de ahora contesta con listas cortas", True), ("Apunta que Marta cumple años el 3 de mayo", True), ("¿Te recuerda que hablamos?", False),
+    ("Haz el informe y ten en cuenta que es para niños", False), ("Recuérdame llamar al gestor mañana", False), ("Este texto recuerda que la ley cambió: resúmelo", False)])
+def test_distingue_el_encargo_de_recordar_de_una_frase_cualquiera(text, expected):
+    from jarvis.memory.service import asks_to_remember
+
+    assert asks_to_remember(text) is expected
 
 
 def test_lo_que_dice_un_documento_no_cuenta_como_dicho_por_el_usuario():

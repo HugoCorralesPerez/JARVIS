@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from ...core.errors import Invalid
 from ...core.util import clip
 from ..registry import Tool, ToolContext, ToolResult
 from ..sandbox import SandboxResult
+from ..workspace import service_folder, write_file
 
 
 class CodeArgs(BaseModel):
@@ -64,9 +66,8 @@ def _outcome(result: SandboxResult, created: list[dict[str, Any]], heading: str 
 
 
 async def code_run(ctx: ToolContext, args: CodeArgs) -> ToolResult:
-    script = ctx.workspace.root / ".tmp" / f"codigo-{int(time.time() * 1000)}.py"
-    script.parent.mkdir(parents=True, exist_ok=True)
-    script.write_text(args.code, encoding="utf-8")
+    script = service_folder(ctx.workspace.root, ".tmp") / f"codigo-{int(time.time() * 1000)}.py"
+    write_file(ctx.workspace.root, script, args.code)
     try:
         result, created = await _launch(ctx, [str(ctx.services.sandbox.python), str(script)], args.timeout_s)
     finally:
@@ -111,9 +112,11 @@ def _code_preview(ctx: ToolContext, args: CodeArgs) -> dict[str, Any]:
 
 def _script_preview(ctx: ToolContext, args: ScriptArgs) -> dict[str, Any]:
     path = ctx.workspace.existing(args.path)
+    raw = path.read_bytes()
     return {
         "title": f"Ejecutar {ctx.workspace.display(path)} {' '.join(args.args)}".strip(),
-        "content": clip(path.read_text(encoding="utf-8", errors="replace"), 12_000),
+        "content": clip(raw.decode("utf-8", errors="replace"), 12_000),
+        "sha256": hashlib.sha256(raw).hexdigest(),  # si cambia algo, también lo que no cabe en pantalla, se vuelve a preguntar
     }
 
 

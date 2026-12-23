@@ -122,10 +122,12 @@ export interface Run {
 
 export interface Audit {
   approved: boolean
-  score: number
   issues: string[]
   corrections?: string
+  /** Hechos que comprueba el programa. */
   checks?: { name: string; ok: boolean; detail?: string }[]
+  /** Lo que el Auditor ha repasado, una cosa a una. */
+  points?: { asked: string; found: string; met: boolean }[]
 }
 
 export interface RunTask {
@@ -637,6 +639,8 @@ export interface Download {
   model: string
   done: number
   total: number
+  /** Bytes por segundo en el último minuto; 0 mientras no se sabe. */
+  speed: number
   status: 'downloading' | 'error'
   error?: string
 }

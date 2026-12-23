@@ -115,7 +115,7 @@ def vector(text: str) -> list[float]:
 
 
 PLAN_FIELD, AUDIT_FIELD, MEMORY_FIELD = "success_criteria", "approved", "memories"
-APPROVED = {"approved": True, "score": 92, "issues": [], "corrections": ""}
+APPROVED = {"approved": True, "points": [{"asked": "Lo pedido", "found": "Está", "met": True}], "issues": [], "corrections": ""}
 
 
 @pytest.fixture

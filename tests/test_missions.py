@@ -8,7 +8,7 @@ from conftest import APPROVED, AUDIT_FIELD, PLAN_FIELD, approval, call, until
 from jarvis.bootstrap import Lifecycle, build
 from jarvis.core.errors import Conflict, Unavailable
 
-REJECTED = {"approved": False, "score": 35, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
+REJECTED = {"approved": False, "issues": ["Faltan las cifras"], "corrections": "Añade las cifras"}
 
 
 def step(title: str, agent: str, *depends: int, deliverable: str = "Un texto con el resultado") -> dict:
@@ -57,6 +57,69 @@ async def test_el_auditor_obliga_a_corregir(jarvis, model):
     task = jarvis.missions.tasks(run["id"])[0]
     assert run["status"] == "completed" and task["attempts"] == 2 and "12 %" in run["result"]
     assert "Añade las cifras" in next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["kind"] == "correction")
+
+
+def test_el_veredicto_del_auditor_no_puede_contradecir_lo_que_ha_comprobado():
+    """Un modelo pequeño escribe «falta el total» y a continuación aprueba, o rechaza sin encontrar nada."""
+    from jarvis.orchestrator.plan import Audit
+
+    missing = Audit(approved=True, points=[{"asked": "Total de gastos", "found": "no aparece", "met": False}])
+    assert not missing.approved and missing.issues == ["Total de gastos: no aparece"]
+    assert Audit(approved=False, points=[{"asked": "Total de gastos", "found": "7.500 €", "met": True}]).approved
+    assert not Audit(approved=False, points=[{"asked": "Total", "found": "7.500 €", "met": True}], issues=["La cifra no tiene respaldo"]).approved
+
+
+async def test_una_tarea_recibe_tambien_el_trabajo_del_que_depende_la_anterior(jarvis, model):
+    """Un plan en cadena (datos → análisis → informe) no puede perder los datos por el camino."""
+    model.wants(PLAN_FIELD, plan(step("Buscar datos", "researcher"), step("Analizar", "analyst", 1), step("Redactar", "strategist", 2)))
+    model.on("Eres el Investigador", "La renta es de 600 euros al mes.")
+    model.on("Eres el Analista", "El margen permite pagarla sin problemas.")
+    model.on("Eres el Estratega", "Conviene ampliar porque el margen cubre los 600 euros.")
+    run = await finish(jarvis, jarvis.missions.create("Decide si conviene ampliar el local")["id"])
+    brief = next(m["content"] for m in jarvis.missions.detail(run["id"])["messages"] if m["to_agent"] == "strategist")
+    assert "El margen permite pagarla" in brief and "600 euros al mes" in brief
+    assert brief.index("El margen permite") < brief.index("600 euros al mes"), "primero, el resultado del que depende directamente"
+
+
+@pytest.mark.parametrize(("goal", "files"), [
+    ("Analiza ventas.csv y escribe informe.md con el total de ventas.", ["informe.md"]),
+    ("Crea un gráfico a partir de ventas.csv y guárdalo en grafico.svg", ["grafico.svg"]),
+    ("Prepara resumen.md, anexo.csv y grafico.png con los datos de ventas.csv", ["resumen.md", "anexo.csv", "grafico.png"]),
+    ("Haz un informe que resuma notas.txt. El resultado, en «informe.docx».", ["informe.docx"]),
+    ("Programa una calculadora en calc.py y pruébala", ["calc.py"]),
+    ("Revisa contrato.pdf y dime si hay cláusulas raras", []), ("Genera un resumen usando ventas.csv", []), ("Compara a.csv con b.csv", []), ("Organiza mis tareas de la semana", [])])
+def test_sabe_que_archivos_se_piden_y_cuales_se_dan(goal, files):
+    from jarvis.orchestrator.plan import requested_files
+
+    assert requested_files(goal) == files
+
+
+async def test_el_plan_tiene_que_entregar_el_archivo_que_se_pidio(jarvis, model):
+    """Caso real con Qwen 3.5 4B: se pidió informe.md y el plan prometía analisis.md y validacion.md."""
+    model.wants(PLAN_FIELD, plan(step("Analizar", "strategist", deliverable="analisis.md")), plan(step("Escribir el informe", "strategist", deliverable="informe.md")))
+    model.on("Eres el Estratega", call("document_create", path="informe.md", title="Informe", markdown="# Informe\n\nTodo en orden."), "El informe está en informe.md.")
+    run = await finish(jarvis, jarvis.missions.create("Estudia la situación y escribe informe.md")["id"])
+    assert run["status"] == "completed" and [t["deliverable"] for t in jarvis.missions.tasks(run["id"])] == ["informe.md"]
+    complaint = next(m.content for r in model.requests for m in r.messages if "no es válido" in m.content)
+    assert "informe.md" in complaint
+
+
+async def test_si_falta_el_archivo_pedido_se_dice_al_entregar(jarvis, model):
+    from jarvis.orchestrator.plan import MissionPlan
+
+    model.on("Eres el Estratega", "La conclusión es que conviene esperar hasta marzo.")
+    edited = MissionPlan.model_validate(plan(step("Pensarlo", "strategist")))  # un plan editado a mano que ya no entrega el archivo
+    run = await finish(jarvis, jarvis.missions.create("Estudia la situación y escribe informe.md", plan=edited)["id"])
+    assert run["status"] == "completed" and not run["audit"]["approved"]
+    assert any("Pediste informe.md" in issue for issue in run["audit"]["issues"])
+
+
+@pytest.mark.parametrize(("goal", "offered"), [("Escribe un poema sobre el mar", False), ("Revisa el contrato y señala errores", True)])
+async def test_el_auditor_solo_entra_en_el_plan_si_hay_algo_que_revisar(jarvis, model, goal, offered):
+    model.wants(PLAN_FIELD, plan(step("Hacerlo", "researcher")))
+    await finish(jarvis, jarvis.missions.create(goal)["id"])
+    request = next(r for r in model.requests if r.schema and PLAN_FIELD in r.schema["properties"])
+    assert ("- auditor:" in request.messages[0].content) is offered
 
 
 async def test_prometer_un_archivo_que_no_existe_se_detecta_sin_preguntar_al_modelo(jarvis, model):

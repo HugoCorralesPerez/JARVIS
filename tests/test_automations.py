@@ -1,6 +1,7 @@
 """Automatizaciones: disparadores, condiciones, ramas, reintentos, permisos, bucles y continuidad."""
 
 import asyncio
+import time
 from datetime import timedelta
 
 import pytest
@@ -309,3 +310,7 @@ def test_plantillas_y_comparaciones():
     assert render("{{trigger.a.__class__}}", scope) == ""
     assert compare("Mañana", "contains", "manana") and compare("3,5", "gt", "3") and compare("factura-12.pdf", "matches", "factura-*.pdf")
     assert not compare("a" * 5000, "matches", "*b" * 20)
+    started = time.monotonic()
+    assert not compare("a" * 5000, "matches", "*a" * 40 + "*b") and compare("a" * 5000, "matches", "*a" * 40 + "*")
+    assert time.monotonic() - started < 2, "un texto preparado no puede colgar una condición"
+    assert compare("informe final.md", "matches", "informe*.m?") and not compare("informe.mdx", "matches", "informe*.m?")

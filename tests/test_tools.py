@@ -87,8 +87,23 @@ async def test_gestor_trabaja_con_proyectos_reales(jarvis):
     assert "Contratado" in report.text and jarvis.artifacts.list(project_id=project["id"])
 
 
+async def test_nombres_con_corchetes_y_comodines_en_los_datos(jarvis, tmp_path):
+    """DuckDB interpreta * y [ ] como patrones: un nombre normal fallaba y uno preparado abría archivos ajenos."""
+    ctx = context(jarvis, "analyst")
+    (ctx.workspace.root / "ventas [2026].csv").write_text("mes,total\nenero,10\nfebrero,32\n")
+    done = await use(jarvis, ctx, "data_query", path="ventas [2026].csv", sql="SELECT SUM(total) FROM datos")
+    assert done.ok and "42" in done.text
+    (tmp_path / "personal").mkdir()
+    (tmp_path / "personal" / "x.csv").write_text("mes,total\nsecreto,999\n")
+    (ctx.workspace.root / "enlace").symlink_to(tmp_path / "personal")
+    (ctx.workspace.root / "*").mkdir()
+    (ctx.workspace.root / "*" / "x.csv").write_text("mes,total\nmarzo,1\n")
+    trick = await use(jarvis, ctx, "data_query", path="*/x.csv", sql="SELECT * FROM datos")
+    assert trick.ok and "marzo" in trick.text and "secreto" not in trick.text
+
+
 # ── Web: el cliente no puede usarse para llegar a la red local ───────
-@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "0.0.0.0", "100.64.0.1", "::ffff:127.0.0.1"])
+@pytest.mark.parametrize("address", ["127.0.0.1", "10.0.0.5", "192.168.1.1", "169.254.169.254", "::1", "fd00::1", "0.0.0.0", "100.64.0.1", "::ffff:127.0.0.1", "64:ff9b::c0a8:101"])
 def test_direcciones_privadas(address):
     assert not is_public(address)
 

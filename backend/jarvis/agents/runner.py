@@ -87,8 +87,7 @@ class AgentRunner:
         now = local_now()
         # Solo el día, no la hora: así el principio del mensaje no cambia y el modelo reutiliza su caché.
         facts = [f"Hoy es {WEEKDAYS[now.weekday()]} {now:%Y-%m-%d}."]
-        if person:
-            facts.append(f"El usuario se llama {person}.")
+        facts.append(f"El usuario se llama {person}." if person else "No sabes cómo se llama el usuario: no le pongas nombre.")
         if any(t.startswith("web_") for t in agent["tools"]) and not any(t.startswith("web_") for t in tools):
             facts.append("Ahora mismo no tienes acceso a internet: la integración web está desactivada. Dilo si hace falta.")
         if agent["id"] == "jarvis":

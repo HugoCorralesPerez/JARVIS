@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import difflib
-import fnmatch
-import re
+import json
 import shutil
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -17,9 +19,11 @@ from ...core.redact import redact
 from ...core.util import clip
 from ...knowledge.parsers import extract
 from ..registry import Tool, ToolContext, ToolResult
+from ..workspace import service_folder, write_file
 
 RICH = {".pdf", ".docx", ".pptx", ".xlsx", ".epub", ".rtf", ".doc", ".odt"}
 MAX_TEXT = 5 * 1024**2
+SEARCH_S = 20
 
 
 class ListArgs(BaseModel):
@@ -90,34 +94,28 @@ async def files_read(ctx: ToolContext, args: ReadArgs) -> ToolResult:
 
 
 async def files_search(ctx: ToolContext, args: SearchArgs) -> ToolResult:
+    """En un proceso aparte: la expresión la escribe un modelo y puede ser de las que no terminan nunca."""
     base = ctx.workspace.existing(args.path)
+    files = [base] if base.is_file() else await asyncio.to_thread(ctx.workspace.files, base)
+    order = {"text": args.text, "pattern": args.pattern, "max_bytes": MAX_TEXT}
+    order["files"] = [(str(f), ctx.workspace.display(f)) for f in files]
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-I",
+        str(Path(__file__).parent.parent / "grep.py"),
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
     try:
-        expression = re.compile(args.text, re.I)
-    except re.error:
-        expression = re.compile(re.escape(args.text), re.I)
-    hits: list[str] = []
-    scanned = 0
-    started = time.monotonic()
-    for path in [base] if base.is_file() else ctx.workspace.files(base):
-        if not fnmatch.fnmatch(path.name, args.pattern) or path.stat().st_size > MAX_TEXT:
-            continue
-        if time.monotonic() - started > 15:
-            hits.append("[búsqueda detenida a los 15 s: acota la carpeta o el patrón]")
-            break
-        try:
-            content = read_text(path)
-        except Invalid:
-            continue
-        scanned += 1
-        for number, line in enumerate(content.splitlines(), 1):
-            if expression.search(line[:2000]):
-                hits.append(f"{ctx.workspace.display(path)}:{number}: {line.strip()[:200]}")
-                if len(hits) >= 80:
-                    break
-        if len(hits) >= 80:
-            hits.append("[más de 80 coincidencias: afina la búsqueda]")
-            break
-    return ToolResult("\n".join(hits) or f"Sin coincidencias en {scanned} archivos", {"matches": len(hits)})
+        output, _ = await asyncio.wait_for(process.communicate(json.dumps(order).encode()), SEARCH_S)
+    except TimeoutError:
+        raise Invalid("La búsqueda tarda demasiado: usa un texto más sencillo o acota la carpeta") from None
+    finally:
+        if process.returncode is None:
+            process.kill()
+    found = json.loads(output)
+    return ToolResult("\n".join(found["hits"]) or f"Sin coincidencias en {found['scanned']} archivos", {"matches": found["matches"]})
 
 
 def _is_change(ctx: ToolContext, raw: str) -> bool:
@@ -161,16 +159,10 @@ def edit_preview(ctx: ToolContext, args: EditArgs) -> dict[str, Any]:
 
 
 def save(ctx: ToolContext, path: Path, content: str | bytes, title: str = "") -> dict[str, Any]:
-    """Escritura atómica: o queda el archivo nuevo completo o el anterior intacto."""
+    """Escribe el archivo y lo registra a nombre de quien lo ha hecho."""
     if path.is_dir():
         raise Invalid(f"«{path.name}» es una carpeta")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.parcial")
-    if isinstance(content, bytes):
-        temporary.write_bytes(content)
-    else:
-        temporary.write_text(content, encoding="utf-8")
-    temporary.replace(path)
+    write_file(ctx.workspace.root, path, content)
     return ctx.services.artifacts.register(
         path, agent_id=ctx.agent_id, title=title, run_id=ctx.run_id, task_id=ctx.task_id, project_id=ctx.project_id
     )
@@ -203,8 +195,7 @@ async def files_delete(ctx: ToolContext, args: DeleteArgs) -> ToolResult:
     path = ctx.workspace.existing(args.path)
     if path == ctx.workspace.root:
         raise Invalid("No se puede borrar el espacio de trabajo entero")
-    bin_folder = ctx.workspace.root / ".papelera" / str(int(time.time() * 1000))
-    bin_folder.mkdir(parents=True)
+    bin_folder = Path(tempfile.mkdtemp(prefix=f"{int(time.time())}-", dir=service_folder(ctx.workspace.root, ".papelera")))
     shutil.move(str(path), bin_folder / path.name)
     return ToolResult(f"{path.name} está en la papelera (.papelera): se puede recuperar")
 
@@ -225,7 +216,7 @@ TOOLS = [
     Tool(
         "files_search",
         "Buscar en archivos",
-        "Busca un texto dentro de los archivos y devuelve archivo, línea y fragmento.",
+        "Busca un texto exacto en los archivos de trabajo (código, datos). No busca en los documentos del usuario.",
         0,
         SearchArgs,
         files_search,

@@ -54,19 +54,19 @@ test('pausar detiene de verdad y reanudar sigue donde estaba', async ({ page }) 
 })
 
 test.describe('con un corte de por medio', () => {
-test.use({ quiet: [/WebSocket|ERR_CONNECTION|Failed to load resource/] })
-test('si JARVIS se apaga de golpe, la misión sigue al volver', async ({ page, jarvis }) => {
-  const id = await launch(page, 'Prepara un informe tras un corte de luz', { plan: false })
-  await expect(page.getByRole('article', { name: /^Permiso:/ })).toBeVisible({ timeout: 20_000 })
-  await jarvis.crash()
-  await page.goto(`/activity/${id}`)
-  const permit = page.getByRole('article', { name: /^Permiso:/ })
-  await expect(permit).toBeVisible({ timeout: 20_000 })
-  await permit.getByRole('button', { name: 'Permitir', exact: true }).click()
-  await expect(page.locator('main')).toContainText('Terminada', { timeout: 30_000 })
-  const run = await data(page, `/runs/${id}`)
-  expect(JSON.stringify(run.artifacts)).toContain('informe.md')
-})
+  test.use({ quiet: [/WebSocket|ERR_CONNECTION|Failed to load resource/] })
+  test('si JARVIS se apaga de golpe, la misión sigue al volver', async ({ page, jarvis }) => {
+    const id = await launch(page, 'Prepara un informe tras un corte de luz', { plan: false })
+    await expect(page.getByRole('article', { name: /^Permiso:/ })).toBeVisible({ timeout: 20_000 })
+    await jarvis.crash()
+    await page.goto(`/activity/${id}`)
+    const permit = page.getByRole('article', { name: /^Permiso:/ })
+    await expect(permit).toBeVisible({ timeout: 20_000 })
+    await permit.getByRole('button', { name: 'Permitir', exact: true }).click()
+    await expect(page.locator('main')).toContainText('Terminada', { timeout: 30_000 })
+    const run = await data(page, `/runs/${id}`)
+    expect(JSON.stringify(run.artifacts)).toContain('informe.md')
+  })
 })
 
 test('cancelar corta el trabajo y no deja permisos colgando', async ({ page }) => {

@@ -243,16 +243,26 @@ function TaskPanel({ task: t, tasks, names, sources, alone }: { task: RunTask; t
   )
 }
 
+/** Hechos que comprueba el programa y, después, lo que ha repasado el Auditor. */
+const reviewed = (a: Pick<Audit, 'checks' | 'points'>) => [
+  ...(a.checks ?? []).map((c) => ({ text: c.name, ok: c.ok, detail: c.detail })),
+  ...(a.points ?? []).map((p) => ({ text: p.asked, ok: p.met, detail: p.found })),
+]
+
 function Verdict({ audit: a }: { audit: Audit }) {
-  const checks = a.checks ?? []
+  const checks = reviewed(a)
   return (
     <div className="verdict">
       <p className="row">
         <ScanSearch size={18} style={{ color: a.approved ? 'var(--good)' : 'var(--caution)' }} />
         <b className="grow">{a.approved ? 'El Auditor lo da por bueno' : 'El Auditor pidió cambios'}</b>
-        <span className="num soft">{a.score} de 100</span>
+        {checks.length > 0 && (
+          <span className="num soft">
+            {checks.filter((c) => c.ok).length} de {checks.length}
+          </span>
+        )}
       </p>
-      {checks.length > 0 && <Checks items={checks.map((c) => ({ text: c.name, ok: c.ok, detail: c.detail }))} />}
+      {checks.length > 0 && <Checks items={checks} />}
       {a.issues.length > 0 && (
         <ul className="points small soft">
           {a.issues.map((issue) => (
@@ -269,7 +279,7 @@ function AuditPanel({ audit, criteria }: { audit: Audit; criteria?: string[] }) 
   return (
     <Panel title="Revisión final">
       <Verdict audit={audit} />
-      {!!criteria?.length && (
+      {!!criteria?.length && !audit.points?.length && (
         <div style={{ marginTop: 14 }}>
           <p className="sub">Se pedía que</p>
           <ul className="points small soft">
@@ -408,16 +418,16 @@ const FACT: Record<string, string> = {
   feedback: 'Lo que pediste',
   error: 'Error',
   approved: 'Aprobado',
-  score: 'Puntuación',
   issues: 'Problemas',
   corrections: 'Correcciones',
-  checks: 'Comprobaciones',
+  checks: 'Comprobaciones automáticas',
+  points: 'Punto por punto',
   task: 'Tarea',
   agent: 'Agente',
   times: 'Veces',
 }
 function Fact({ name, value }: { name: string; value: unknown }): ReactNode {
-  if (name === 'call_id' || name === 'reviewed_by_model') return null
+  if (name === 'call_id' || name === 'reviewed_by_model' || value === '' || value === null || (Array.isArray(value) && !value.length)) return null
   const label = <b className="soft">{FACT[name] ?? name}</b>
   if (typeof value === 'string' && value.length > 90)
     return (
@@ -426,13 +436,20 @@ function Fact({ name, value }: { name: string; value: unknown }): ReactNode {
         <pre className="raw">{value}</pre>
       </div>
     )
+  if (name === 'checks' || name === 'points')
+    return (
+      <div>
+        {label}
+        <Checks items={reviewed(name === 'checks' ? { checks: value as Audit['checks'] } : { points: value as Audit['points'] })} />
+      </div>
+    )
   if (Array.isArray(value))
     return (
       <div>
         {label}
         <ul className="points">
           {value.map((v, i) => (
-            <li key={i}>{typeof v === 'string' ? v : v && typeof v === 'object' && 'name' in v ? `${(v as { ok?: boolean }).ok === false ? 'No se cumple: ' : ''}${String(v.name)}` : JSON.stringify(v)}</li>
+            <li key={i}>{typeof v === 'string' ? v : JSON.stringify(v)}</li>
           ))}
         </ul>
       </div>

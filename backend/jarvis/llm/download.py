@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
@@ -44,6 +45,26 @@ def _sha256(path: Path) -> str:
         while block := file.read(4 * 1024**2):
             digest.update(block)
     return digest.hexdigest()
+
+
+class Speed:
+    """Velocidad del último minuto. La media desde el principio engaña en cuanto la conexión cambia."""
+
+    WINDOW = 60.0
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self._clock = clock
+        self._marks: deque[tuple[float, int]] = deque()
+
+    def update(self, done: int) -> float:
+        """Bytes por segundo, o 0 mientras no haya datos suficientes."""
+        now = self._clock()
+        if not self._marks or now - self._marks[-1][0] >= 1:
+            self._marks.append((now, done))
+        while len(self._marks) > 2 and now - self._marks[1][0] >= self.WINDOW:
+            self._marks.popleft()
+        since, before = self._marks[0]
+        return max(0.0, (done - before) / (now - since)) if now - since >= 3 else 0.0
 
 
 class ModelDownload:
@@ -212,16 +233,14 @@ class ModelDownload:
 
 
 def _printer() -> Progress:
-    started, last, first = time.monotonic(), 0.0, -1
+    last, meter = 0.0, Speed()
 
     def show(name: str, done: int, total: int) -> None:
-        nonlocal last, first
-        now = time.monotonic()
-        first = done if first < 0 else first
+        nonlocal last
+        speed, now = meter.update(done), time.monotonic()
         if now - last < 10 and done < total:
             return
         last = now
-        speed = (done - first) / max(0.1, now - started)
         left = f"{(total - done) / speed / 60:.0f} min" if speed > 1 else "—"
         print(f"{name}: {done / total:6.1%} de {total / 1e9:.2f} GB · {speed / 1e6:.2f} MB/s · quedan {left}", flush=True)
 

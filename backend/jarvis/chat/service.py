@@ -353,7 +353,7 @@ class ChatService:
                     documents=documents,
                     system=self._s.runner.system_prompt(agent, tools),
                     room=int((profile.num_ctx - profile.max_tokens) * 0.7),
-                    has_knowledge="knowledge_search" in tools,
+                    tools=tools,
                     extra=f"Archivos en el espacio de trabajo: {', '.join(files)}." if files else "",
                 )
             )

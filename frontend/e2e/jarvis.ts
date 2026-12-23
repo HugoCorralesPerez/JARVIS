@@ -62,11 +62,6 @@ export const data = async <T = any>(page: Page, path: string): Promise<T> => {
   expect(response.ok(), path).toBe(true)
   return response.json()
 }
-export const send = async <T = any>(page: Page, path: string, body: unknown = {}): Promise<T> => {
-  const response = await page.request.post(`/api${path}`, { data: body, headers: { origin: new URL(page.url()).origin } })
-  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true)
-  return response.status() === 204 ? (undefined as T) : response.json()
-}
 export const dialog = (page: Page): Locator => page.getByRole('dialog')
 /** Aviso breve con este texto. */
 export const said = (page: Page, text: string | RegExp): Locator => page.locator('.toast', { hasText: text }).first()

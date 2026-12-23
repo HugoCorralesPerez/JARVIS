@@ -72,6 +72,9 @@ class ToolExecutor:
                     )
         except JarvisError as error:
             return self._reject(call, ctx, tool.level, "error", error.message, error.code)
+        except Exception as error:
+            log.exception("Fallo inesperado al preparar %s", tool.name)
+            return self._reject(call, ctx, tool.level, "error", f"No se pudo preparar: {type(error).__name__}: {error}", "internal")
         return await self._run(tool, level, params, call, ctx, approval_id)
 
     async def _confirm(self, tool: Tool, level: int, reason: str, params: Any, ctx: ToolContext) -> tuple[bool, str, str]:

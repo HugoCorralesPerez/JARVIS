@@ -212,3 +212,22 @@ async def test_una_descarga_corrupta_se_rechaza(tmp_path):
 
 def test_completion_por_defecto():
     assert Completion().content == "" and Completion().tool_calls == []
+
+
+def test_la_velocidad_de_descarga_es_la_de_ahora():
+    from jarvis.llm.download import Speed
+
+    now = [0.0]
+    meter = Speed(lambda: now[0])
+    assert meter.update(0) == 0  # sin datos no se inventa una cifra
+    done = 0
+    for _ in range(120):  # dos minutos a 3 MB/s
+        now[0] += 1
+        done += 3_000_000
+        speed = meter.update(done)
+    assert speed == pytest.approx(3_000_000, rel=0.02)
+    for _ in range(70):  # y la conexión cae a 0,5 MB/s
+        now[0] += 1
+        done += 500_000
+        speed = meter.update(done)
+    assert speed == pytest.approx(500_000, rel=0.05)

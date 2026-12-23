@@ -125,15 +125,16 @@ function ModelLine({ model: c, m, onPull }: { model: CatalogModel; m: Models; on
 }
 
 function Progress({ d }: { d: Models['downloads'][number] }) {
-  return d.status === 'downloading' ? <Bar name={d.model} done={d.done} total={d.total} /> : null
+  return d.status === 'downloading' ? <Bar name={d.model} done={d.done} total={d.total} speed={d.speed} /> : null
 }
-function Bar({ name, done, total }: { name: string; done: number; total: number }) {
+function Bar({ name, done, total, speed = 0 }: { name: string; done: number; total: number; speed?: number }) {
   const part = total ? (done / total) * 100 : 0
+  const left = speed > 0 ? (total - done) / speed : 0
   return (
     <div style={{ marginTop: 9, maxWidth: 420 }}>
       <Meter value={part} label={`Descarga de ${name}`} />
       <p className="small dim" style={{ marginTop: 4 }}>
-        {bytes(done)} de {bytes(total)}, {decimal(part, 0)} %
+        {bytes(done)} de {bytes(total)}, {decimal(part, 0)} %{speed > 0 && `. A ${bytes(speed)}/s, quedan ${duration(left > 90 ? Math.round(left / 60) * 60 : left)}`}
       </p>
     </div>
   )

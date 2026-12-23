@@ -24,25 +24,24 @@ test('subir, buscar dentro, abrir y borrar un documento', async ({ page }) => {
 })
 
 test.describe('entradas que se rechazan', () => {
-// El navegador anota en su consola toda respuesta 4xx, y aquí es la esperada.
-test.use({ quiet: [/422/] })
+  // El navegador anota en su consola toda respuesta 4xx, y aquí es la esperada.
+  test.use({ quiet: [/422/] })
 
-test('un archivo que no sabe leer se rechaza con un motivo', async ({ page }) => {
-  await page.goto('/knowledge')
-  await page.locator('input[type=file]').first().setInputFiles({ name: 'programa.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ\0\0') })
-  await expect(page.locator('.toast').first()).toContainText('programa.exe: No sé leer archivos «.exe»')
-  expect((await data(page, '/documents')).items.some((d: any) => /programa/.test(d.title))).toBe(false)
-})
+  test('un archivo que no sabe leer se rechaza con un motivo', async ({ page }) => {
+    await page.goto('/knowledge')
+    await page.locator('input[type=file]').first().setInputFiles({ name: 'programa.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('MZ\0\0') })
+    await expect(page.locator('.toast').first()).toContainText('programa.exe: No sé leer archivos «.exe»')
+    expect((await data(page, '/documents')).items.some((d: any) => /programa/.test(d.title))).toBe(false)
+  })
 
-test('una contraseña no se guarda aunque se lo pidas', async ({ page }) => {
-  await page.goto('/knowledge?view=memory')
-  await page.locator('.page-head').getByRole('button').last().click()
-  await dialog(page).getByLabel('Qué debe recordar').fill('Mi contraseña del banco es Horno-2026-seguro')
-  await dialog(page).getByRole('button', { name: 'Recordar' }).click()
-  await expect(said(page, /contraseña|credencial|secreto/i)).toBeVisible()
-  expect(JSON.stringify(await data(page, '/memories'))).not.toContain('Horno-2026')
-})
-
+  test('una contraseña no se guarda aunque se lo pidas', async ({ page }) => {
+    await page.goto('/knowledge?view=memory')
+    await page.locator('.page-head').getByRole('button').last().click()
+    await dialog(page).getByLabel('Qué debe recordar').fill('Mi contraseña del banco es Horno-2026-seguro')
+    await dialog(page).getByRole('button', { name: 'Recordar' }).click()
+    await expect(said(page, /contraseña|credencial|secreto/i)).toBeVisible()
+    expect(JSON.stringify(await data(page, '/memories'))).not.toContain('Horno-2026')
+  })
 })
 
 test('guardar, corregir y olvidar un recuerdo', async ({ page }) => {
@@ -79,6 +78,24 @@ test('si algo contradice lo que sabía, pregunta en vez de elegir', async ({ pag
   await expect(ask).toContainText('por la tarde')
   await ask.locator('.btn.warm').click()
   await expect.poll(async () => (await known()).filter((m: any) => m.status === 'active').map((m: any) => m.content)).toEqual(['Prefiere las reuniones con proveedores por la tarde'])
+})
+
+test('un recuerdo que se dio por viejo se puede recuperar', async ({ page }) => {
+  await page.goto('/knowledge?view=memory')
+  const headers = { origin: new URL(page.url()).origin }
+  for (const content of ['Prefiere entregar los pedidos por la mañana', 'Prefiere entregar los pedidos por la tarde']) {
+    const saved = await page.request.post('/api/memories', { data: { content, type: 'preference', subject: 'entrega de pedidos', importance: 7 }, headers })
+    expect(saved.ok()).toBe(true)
+  }
+  const known = async () => (await data(page, '/memories')).items.filter((m: any) => /entregar los pedidos/.test(m.content))
+  expect((await known()).map((m: any) => m.status).sort()).toEqual(['active', 'superseded'])
+
+  await page.reload()
+  await page.getByText('Prefiere entregar los pedidos por la tarde').click()
+  await expect(dialog(page)).toContainText('Lo que sustituyó')
+  await dialog(page).getByRole('button', { name: 'Sigue siendo cierto' }).click()
+  await expect.poll(async () => (await known()).map((m: any) => m.status)).toEqual(['active', 'active'])
+  await expect(dialog(page)).not.toContainText('Lo que sustituyó')
 })
 
 test('olvidarlo todo exige escribirlo', async ({ page }) => {

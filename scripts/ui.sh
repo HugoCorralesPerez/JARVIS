@@ -23,6 +23,9 @@ case "${1:-build}" in
   build)     ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build --outDir "$ROOT/frontend/dist" --emptyOutDir ;;
   typecheck) ./node_modules/.bin/tsc --noEmit ;;
   test)      ./node_modules/.bin/vitest run ;;
-  e2e)       shift; JARVIS_ROOT="$ROOT" ./node_modules/.bin/playwright test "$@" ;;
+  e2e)       shift
+             # Se prueba lo que se sirve: si el código es más nuevo que lo construido, se construye antes.
+             [ -n "$(find "$ROOT/frontend/src" "$ROOT/frontend/index.html" -newer "$ROOT/frontend/dist/index.html" -print -quit 2>/dev/null || echo falta)" ] && "$ROOT/scripts/ui.sh" build
+             JARVIS_ROOT="$ROOT" ./node_modules/.bin/playwright test "$@" ;;
   *)         echo "Uso: scripts/ui.sh build | typecheck | test | e2e" >&2; exit 2 ;;
 esac

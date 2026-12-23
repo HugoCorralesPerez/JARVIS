@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 from .util import strip_accents
 
-_STOP = frozenset(
+STOPWORDS = frozenset(
     [
         "a",
         "al",
@@ -113,7 +113,7 @@ def fts_query(text: str, limit: int = 12) -> str:
     """Convierte lenguaje natural en consulta FTS5 segura, tolerante a plurales y acentos."""
     terms: list[str] = []
     for token in re.findall(r"[a-z0-9]+", strip_accents(text).lower()):
-        if len(token) < 2 or token in _STOP or token in terms:
+        if len(token) < 2 or token in STOPWORDS or token in terms:
             continue
         terms.append(token)
     parts = []

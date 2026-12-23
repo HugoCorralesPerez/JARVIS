@@ -69,6 +69,14 @@ async def test_adjuntar_un_documento_lo_pone_en_contexto(jarvis, model):
     assert "7:45 de Atocha" in next(r for r in model.requests if not r.schema).messages[-1].content
 
 
+async def test_pedirle_que_recuerde_algo_llega_como_encargo(jarvis, model):
+    """Sin este aviso, el modelo de 4B respondía «entendido» sin guardar nada."""
+    chat = jarvis.chat.create()["id"]
+    for text, expected in (("Recuerda que soy celíaco", True), ("¿Qué recuerdas de mí?", False)):
+        await say(jarvis, chat, text)
+        assert ("memory_save" in [r for r in model.requests if not r.schema][-1].messages[-1].content) is expected
+
+
 async def test_mencionar_a_un_agente_le_pasa_el_turno(jarvis, model):
     model.on("Eres el Analista", "Soy el analista y lo miro.")
     answer = await say(jarvis, jarvis.chat.create()["id"], "@analista mira estos datos")

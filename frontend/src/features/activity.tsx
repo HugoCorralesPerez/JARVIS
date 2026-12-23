@@ -308,7 +308,7 @@ function Calls() {
         {(items) =>
           items.length ? (
             <Panel className="tight">
-              <div className="list">
+              <div className="list usage">
                 {items.map((c) => (
                   <details key={c.id} className="event">
                     <summary>

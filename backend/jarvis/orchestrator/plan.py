@@ -5,16 +5,27 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, create_model, model_validator
+from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
+
+from ..core.util import all_required
 
 FILE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w-]+\.(?:md|docx|html|txt|py|js|ts|json|csv|xlsx|svg|png|sql|css))\b")
 
 # «He creado informe.md», «Archivos generados: a.csv». No cuenta «crea tu config.json», que es una instrucción.
 # «No.», «Hecho», «Lo siento, no puedo»: por escrito, pero sin contenido. Una cifra o una frase corta sí valen.
 HOLLOW = re.compile(r"(?i)(?:\W|\b(?:no|s[ií]|ok|vale|hecho|listo|terminado|completado|lo siento|puedo|pude|lo s[eé]|s[eé]|hacerlo)\b)*")
+# Lo que se pide crear («escribe informe.md», «guárdalo en datos.csv»), no lo que se da para leer («analiza ventas.csv», «a partir de notas.txt»).
+MAKE = re.compile(
+    r"(?i)\b(?:escrib|cre[aeé]|gener|gu[aá]rd|redact|prepar|entreg|export|haz\b|hag|hacer|produc|elabor|dibuj|desarroll|program|constru|resultado|llam)"
+)
+SOURCE = re.compile(
+    r"(?i)\b(?:de|del|desde|con|sobre|según|contra|(?:us|le|anali[zc]|resum|revis|mir|consult|abr|compar|proces|carg|interpret|explic|traduc|corrig|audit|extra)\w*)"
+    r"\s+(?:(?:el|la|los|las|mi|mis|archivo|fichero|datos|tabla)\s+)*[«\"'`(]*$"
+)
 CLAIM = r"\b(?:(?:cread|guardad|generad|exportad|añadid|redactad)[oa]s?|escrit[oa]s?|creé|guardé|generé|exporté|escribí)\b"
 
 
@@ -41,18 +52,46 @@ class MissionPlan(BaseModel):
         return self
 
 
-def plan_shape(agents: list[str]) -> type[MissionPlan]:
-    """El mismo plan, pero el esquema solo admite agentes que existen: el modelo no puede inventarse uno."""
+def plan_shape(agents: list[str], files: Sequence[str] = ()) -> type[MissionPlan]:
+    """El mismo plan, pero solo admite agentes que existen y tiene que entregar los archivos que se pidieron por su nombre."""
     choice = Literal[tuple(agents)]  # type: ignore[valid-type]
     task = create_model("MissionTask", __base__=MissionTask, agent=(choice, Field(description="Identificador del agente que la hace")))  # type: ignore[arg-type]
-    return create_model("MissionPlan", __base__=MissionPlan, tasks=(list[task], Field(min_length=1, max_length=8)))  # type: ignore[valid-type]
+
+    class Plan(MissionPlan):
+        @model_validator(mode="after")
+        def _delivers(self) -> Plan:
+            promised = {Path(name).name for t in self.tasks for name in expected_files(t.deliverable)}
+            if missing := [name for name in files if Path(name).name not in promised]:
+                raise ValueError(f"Se ha pedido {' y '.join(missing)}: tiene que ser el «deliverable» de la tarea que lo escribe")
+            return self
+
+    return create_model("MissionPlan", __base__=Plan, tasks=(list[task], Field(min_length=1, max_length=8)))  # type: ignore[valid-type]
+
+
+class Point(BaseModel):
+    asked: str = Field(description="Algo concreto que se pidió", max_length=200)
+    found: str = Field(description="Qué hay en el resultado sobre eso: la cifra, la frase o que falta", max_length=300)
+    met: bool = Field(description="true si está y es correcto")
 
 
 class Audit(BaseModel):
-    approved: bool = Field(description="true solo si cumple lo pedido sin errores importantes")
-    score: int = Field(description="Calidad de 0 a 100", ge=0, le=100)
-    issues: list[str] = Field(default_factory=list, description="Problemas concretos y dónde están", max_length=8)
-    corrections: str = Field("", description="Qué debe cambiar exactamente quien lo hizo", max_length=1500)
+    model_config = ConfigDict(json_schema_extra=all_required)  # primero comprueba y solo después decide
+
+    points: list[Point] = Field(default_factory=list, description="Lo que se pidió, comprobado punto por punto", max_length=8)
+    issues: list[str] = Field(default_factory=list, description="Problemas importantes y dónde están. Vacío si no hay", max_length=8)
+    corrections: str = Field("", description="Qué debe cambiar exactamente quien lo hizo. Vacío si nada", max_length=1500)
+    approved: bool = Field(description="true si todos los puntos se cumplen y no hay errores importantes")
+
+    @model_validator(mode="after")
+    def _coherent(self) -> Audit:
+        """Un modelo pequeño puede contradecirse en el veredicto: manda lo que ha comprobado punto por punto."""
+        missing = [p for p in self.points if not p.met]
+        if missing:
+            self.approved = False
+            self.issues = self.issues or [f"{p.asked}: {p.found}" for p in missing]
+        elif self.points and not self.issues:
+            self.approved = True
+        return self
 
 
 class Recovery(BaseModel):
@@ -66,6 +105,21 @@ class Recovery(BaseModel):
 
 def expected_files(deliverable: str) -> list[str]:
     return list(dict.fromkeys(FILE.findall(deliverable)))
+
+
+def requested_files(goal: str) -> list[str]:
+    """Archivos que el objetivo pide crear por su nombre. Ante la duda no se incluye: exigir un dato de partida llevaría a inventarlo."""
+    found: list[str] = []
+    for sentence in re.split(r"(?<=[.;:!?])\s+|\n+", goal):
+        end, making = 0, False
+        for match in FILE.finditer(sentence):
+            lead = sentence[end : match.start()]
+            if not re.fullmatch(r"[\s,«»\"'`()]*(?:y|e|o|además de)?[\s«\"'`(]*", lead) or not end:  # «a.md y b.md» comparten verbo
+                making = bool(MAKE.search(lead)) and not SOURCE.search(lead)
+            if making:
+                found.append(match.group(1))
+            end = match.end()
+    return list(dict.fromkeys(found))
 
 
 def _locate(root: Path, files: list[Path], name: str) -> Path | None:

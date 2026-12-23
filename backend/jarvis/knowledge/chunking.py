@@ -7,8 +7,9 @@ from dataclasses import dataclass
 
 from .parsers import Section
 
-TARGET = 1400
-OVERLAP = 180
+# Medido con EmbeddingGemma: los fragmentos de 1400 caracteres diluyen el tema y pierden aciertos; por debajo de 600 falta contexto.
+TARGET = 800
+OVERLAP = 120
 
 
 @dataclass

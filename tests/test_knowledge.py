@@ -174,3 +174,31 @@ async def test_cambiar_de_modelo_de_busqueda_obliga_a_recalcular(jarvis):
     await jarvis.knowledge.finish_partial()
     assert not jarvis.vectors.ready("embeddinggemma:300m")
     assert await jarvis.knowledge.search("erizo")
+
+
+def test_el_lector_de_documentos_no_ve_nada_mas(jarvis, tmp_path):
+    """Si un PDF manipulado tomara el control del lector, solo tendría ese PDF: ni tus archivos, ni la red, ni otros programas."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from jarvis.knowledge.parsers import isolated
+
+    document = tmp_path / "doc.txt"
+    document.write_text("legible")
+    code = """
+import os, socket, subprocess, sys
+def attempt(name, action):
+    try:
+        action(); print(name, "PERMITIDO")
+    except OSError:
+        print(name, "bloqueado")
+print(open(sys.argv[1]).read())
+attempt("carpeta personal", lambda: os.listdir(os.path.expanduser(sys.argv[2])))
+attempt("escribir", lambda: open("/tmp/jarvis-fuga", "w"))
+attempt("red", lambda: socket.create_connection(("127.0.0.1", 9), 1))
+attempt("abrir programas", lambda: subprocess.run(["/usr/bin/open", "-a", "Calculator"]))
+attempt("terminal", lambda: subprocess.run(["/bin/zsh", "-c", "id"]))
+"""
+    done = subprocess.run(isolated([sys.executable, "-I", "-c", code, str(document), str(Path.home())], document), capture_output=True, text=True, cwd="/")
+    assert "legible" in done.stdout and done.stdout.count("bloqueado") == 5 and "PERMITIDO" not in done.stdout, done.stdout + done.stderr

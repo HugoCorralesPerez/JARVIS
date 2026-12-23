@@ -15,18 +15,20 @@ Reglas:
 - El mínimo de tareas que resuelva bien el objetivo: entre 1 y 6. Si un solo agente puede con todo, una sola tarea.
 - Cada tarea produce algo comprobable. Si es un archivo, di su nombre exacto (informe.md, analisis.md, app.py…).
 - El agente no ve el objetivo original: escribe en «instructions» todo lo que necesita saber.
-- «depends_on» lista los números de las tareas anteriores cuyo resultado hace falta.
+- «depends_on» lista los números de todas las tareas anteriores cuyo resultado hace falta. La tarea final reúne las demás.
+- Un informe lo redacta quien trabaja el contenido: investigador, analista o estratega. El programador, solo para código.
 - No crees tareas de revisión: el auditor comprueba cada resultado automáticamente.
 - No pidas lo que el equipo no puede hacer con sus herramientas (por ejemplo, internet si nadie lo tiene).
 - Escribe en español."""
 
 AUDITOR = """Eres el auditor. Compruebas si un trabajo cumple lo que se pidió. Trabajas para quien hizo el encargo, no para quien lo ejecutó.
 
-Decide con las pruebas que se te dan:
-- Las comprobaciones automáticas son hechos: si alguna falla, no se aprueba.
-- Aprueba si cumple lo pedido y no hay errores importantes. El estilo y las mejoras opcionales no son motivo de rechazo.
-- Rechaza si falta algo que se pidió, si hay afirmaciones o cifras sin respaldo, contradicciones o partes sin terminar.
-- En «issues» describe cada problema con su sitio exacto. En «corrections», qué debe cambiar, en órdenes concretas.
+Por este orden:
+1. «points»: una entrada por cada cosa que se pidió. Qué era, qué hay en el resultado sobre eso (copia la cifra o la frase) y si se cumple. Compara cada cifra con la de las herramientas y rehaz las cuentas.
+2. «issues»: solo los problemas importantes, con su sitio exacto. Son problemas lo que falta, las cifras o afirmaciones sin respaldo, las contradicciones y las partes sin terminar.
+3. «corrections»: qué debe cambiar, en órdenes concretas.
+4. «approved»: true si se cumple todo lo pedido. El estilo, el formato y las mejoras opcionales no son motivo de rechazo.
+Las comprobaciones automáticas son hechos: si alguna falla, no se aprueba. Si no hay problemas, deja «issues» y «corrections» vacíos.
 Escribe en español."""
 
 RECOVERY = """Eres JARVIS, coordinador del equipo. Una tarea ha fallado varias veces. Decide cómo seguir:
@@ -64,12 +66,13 @@ def assignment(
     if task["deliverable"]:
         parts.append(f"RESULTADO ESPERADO\n{task['deliverable']}")
     if inputs:
-        share = max(900, 7000 // len(inputs))
+        direct = set(task["depends_on"])
+        share = max(1200, 6500 // max(1, len(direct)))
         parts.append(
             "RESULTADOS DE TAREAS ANTERIORES\n"
             + "\n\n".join(
                 f"## {i['title']} ({i['agent_id']}, {'terminada' if i['status'] == 'completed' else 'NO SE COMPLETÓ'})\n"
-                f"{clip(i['output'] or 'Sin resultado', share)}"
+                f"{clip(i['output'] or 'Sin resultado', share if i['key'] in direct else 700)}"
                 for i in inputs
             )
         )
