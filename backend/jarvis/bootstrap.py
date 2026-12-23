@@ -63,11 +63,11 @@ def build(config: Config, providers: dict[str, Provider] | None = None) -> Servi
         }
     models = ModelGateway(db, bus, settings, providers)
     vectors = VectorIndex(db)
-    approvals = ApprovalService(db, bus, settings)
+    notifier = Notifier(db, bus, settings)
+    approvals = ApprovalService(db, bus, settings, notifier)
     tools = ToolRegistry()
     register_all(tools)
     executor = ToolExecutor(db, bus, tools, Policy(db, settings), approvals)
-    notifier = Notifier(db, bus, settings)
     agents = AgentRegistry(db, bus, tools)
     # Misiones, chat y automatizaciones se necesitan entre sí: reciben el contenedor y se añaden a él a continuación.
     services = Services(

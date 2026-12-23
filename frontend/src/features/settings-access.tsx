@@ -183,7 +183,7 @@ export function Integrations({ s }: { s: Settings }) {
                 }}
               />
             </Setting>
-            <Setting title="Máximo al día" hint="Al llegar a este límite dejan de usarse hasta mañana.">
+            <Setting title="Máximo al día" hint="Cuenta las últimas 24 horas. Al llegar a este límite dejan de usarse.">
               <Num label="Tokens al día" unit="tokens" value={i.external_daily_tokens} min={0} max={100_000_000} step={1000} onSave={(external_daily_tokens) => save('integrations', { external_daily_tokens })} />
             </Setting>
           </>

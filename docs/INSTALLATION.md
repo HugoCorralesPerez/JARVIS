@@ -118,4 +118,5 @@ Después borra la carpeta. No queda nada en otro sitio.
 | «La sesión no es válida» | Recarga la página |
 | Un PDF «no tiene texto» | Está escaneado. JARVIS no lee imágenes; pásalo antes por el reconocimiento de texto de Vista Previa |
 | No oigo la voz o no transcribe | `./jarvis doctor` dice qué falta |
+| Activé los avisos de macOS y no salen | macOS los envía en nombre de «Editor de Scripts»: permítelo en Ajustes del Sistema → Notificaciones |
 | Quiero empezar de cero | `./jarvis stop`, mueve la carpeta `data` a otro sitio y `./jarvis start` |

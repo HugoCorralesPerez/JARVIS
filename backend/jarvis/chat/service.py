@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from ..agents.control import Limits, RunControl
 from ..agents.registry import mentions
-from ..agents.runner import without_name
+from ..agents.runner import MEMORY_TOOLS, without_name
 from ..core.errors import BudgetExceeded, Conflict, Invalid, JarvisError, NotFound, RunCancelled, Unavailable
 from ..core.util import clip, dumps, loads, new_id, now_iso, one_line, strip_accents
 from ..llm.base import Message
@@ -358,9 +358,7 @@ class ChatService:
                 for d in documents
                 if Path(d["filename"]).suffix.lower() in DATA_FILES
             }
-            tools = self._s.runner.offered(
-                agent, exclude=frozenset({"memory_search", "memory_save", "memory_forget"}) if conversation["private"] else frozenset()
-            )
+            tools = self._s.runner.offered(agent, exclude=MEMORY_TOOLS if conversation["private"] else frozenset())
             profile = self._s.models.profile(f"agent:{agent['id']}", self._s.runner.profile_of(agent))
             history = [
                 m

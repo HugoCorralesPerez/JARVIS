@@ -29,6 +29,7 @@ from .registry import COMMON, AgentRegistry
 log = logging.getLogger("jarvis.agents")
 
 MAX_REPEATS = 2
+MEMORY_TOOLS = frozenset({"memory_search", "memory_save", "memory_forget"})
 
 SaveState = Callable[[dict[str, Any]], None]
 
@@ -80,6 +81,8 @@ class AgentRunner:
     def offered(self, agent: dict[str, Any], exclude: frozenset[str] = frozenset()) -> list[str]:
         """Solo se le enseñan las herramientas que podría usar de verdad: ahorra contexto e intentos inútiles."""
         permissions, integrations = self._settings.permissions, self._settings.integrations
+        if not self._settings.memory.enabled:
+            exclude |= MEMORY_TOOLS
         names = []
         for name in agent["tools"]:
             if name not in self._tools or name in exclude:

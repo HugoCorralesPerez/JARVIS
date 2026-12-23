@@ -29,22 +29,27 @@ class Notifier:
         }
         self._db.insert("notifications", row)
         self._bus.emit("notification.new", title, data=row, persist=False)
-        if desktop or self._settings.general.notify_desktop:
-            # El texto viaja como argumento, no dentro del script: no hay nada que escapar ni inyectar.
-            subprocess.Popen(
-                [
-                    "/usr/bin/osascript",
-                    "-e",
-                    "on run argv",
-                    "-e",
-                    'display notification (item 2 of argv) with title "JARVIS" subtitle (item 1 of argv)',
-                    "-e",
-                    "end run",
-                    title,
-                    body[:200],
-                ],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                stdin=subprocess.DEVNULL,
-            )
+        self.banner(title, body, force=desktop)
         return notification_id
+
+    def banner(self, title: str, body: str = "", *, force: bool = False) -> None:
+        """Solo la notificación de macOS, si está activada: para lo que la interfaz ya enseña por su cuenta."""
+        if not (force or self._settings.general.notify_desktop):
+            return
+        # El texto viaja como argumento, no dentro del script: no hay nada que escapar ni inyectar.
+        subprocess.Popen(
+            [
+                "/usr/bin/osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                'display notification (item 2 of argv) with title "JARVIS" subtitle (item 1 of argv)',
+                "-e",
+                "end run",
+                title,
+                plain(body)[:200],
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL,
+        )

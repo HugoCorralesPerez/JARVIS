@@ -152,7 +152,7 @@ export function ApprovalCard({ approval, onDone, compact }: { approval: Approval
               {isPlan ? 'Aprobar plan' : 'Permitir'}
             </Button>
             {approval.scopes.includes('run') && (
-              <Button onClick={() => decide(true, 'run')} title="No volverá a preguntar por esta herramienta hasta que termine este trabajo">
+              <Button onClick={() => decide(true, 'run')} title={`No volverá a preguntar por esta herramienta${approval.preview?.target ? ` para ${approval.preview.target}` : ''} hasta que termine este trabajo`}>
                 {approval.run_kind === 'mission' ? 'Permitir en toda la misión' : 'Permitir hasta que termine'}
               </Button>
             )}

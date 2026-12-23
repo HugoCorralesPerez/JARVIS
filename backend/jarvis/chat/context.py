@@ -102,8 +102,9 @@ def _reminder(request: str) -> str:
     return f"{start} para {when}. Créalo ahora, en una sola llamada, con reminder_create: {said.arguments()}. Después confírmale el día y la hora."
 
 
-def nudges(text: str, tools: Sequence[str], before: Sequence[dict[str, Any]] = ()) -> list[str]:
-    """Lo que un modelo pequeño pasa por alto si no se le dice justo en ese momento. `before`: los últimos mensajes."""
+def nudges(text: str, tools: Sequence[str], before: Sequence[dict[str, Any]] = (), closed: str = "") -> list[str]:
+    """Lo que un modelo pequeño pasa por alto si no se le dice justo en ese momento.
+    `before`: los últimos mensajes. `closed`: por qué ahora no puede guardar recuerdos, si no puede."""
     talk = [*before, {"role": "user", "content": text}]
     if "reminder_create" in tools and (request := reminder_text(talk)):
         return [_reminder(request)]
@@ -111,6 +112,8 @@ def nudges(text: str, tools: Sequence[str], before: Sequence[dict[str, Any]] = (
         return [
             "El usuario cambia el recordatorio que acabas de crear. Quita el de antes con reminder_cancel y crea el nuevo con reminder_create."
         ]
+    if closed and asks_to_remember(text):
+        return [f"El usuario te pide que recuerdes algo, pero no puedes guardarlo: {closed}. Díselo y no le prometas que lo recordarás."]
     if "memory_save" in tools and asks_to_remember(text):
         return ["El usuario te pide que recuerdes algo: guárdalo ahora con memory_save y después confírmaselo en una frase."]
     return []
@@ -146,7 +149,10 @@ async def build(
     text = user["content"]
     memories = [] if conversation["private"] else await services.memory.context(text, conversation["project_id"])
     now = local_now()
-    context = [f"Hora: {now:%H:%M}.", *nudges(text, tools, history[-4:])]
+    closed = "" if services.settings.memory.enabled else "la memoria está apagada en Settings"
+    if conversation["private"]:
+        closed = "esta conversación es privada"
+    context = [f"Hora: {now:%H:%M}.", *nudges(text, tools, history[-4:], closed)]
     if extra:
         context.append(extra)
     if memories:

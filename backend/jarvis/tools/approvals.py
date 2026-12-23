@@ -10,6 +10,7 @@ from typing import Any
 from ..core.db import Database, Row
 from ..core.errors import Conflict, Invalid, NotFound
 from ..core.events import EventBus
+from ..core.notifications import Notifier
 from ..core.redact import redact_data
 from ..core.settings import SettingsStore
 from ..core.util import dumps, iso, loads, new_id, now_iso, utcnow
@@ -29,10 +30,11 @@ def present(row: Row) -> dict[str, Any]:
 
 
 class ApprovalService:
-    def __init__(self, db: Database, bus: EventBus, settings: SettingsStore):
+    def __init__(self, db: Database, bus: EventBus, settings: SettingsStore, notifier: Notifier):
         self._db = db
         self._bus = bus
         self._settings = settings
+        self._notifier = notifier
         self._waiters: dict[str, asyncio.Event] = {}
 
     def get(self, approval_id: str) -> dict[str, Any]:
@@ -125,6 +127,8 @@ class ApprovalService:
             project_id=project_id,
             data={"approval_id": row["id"], "tool": tool, "level": level},
         )
+        if kind != "automation":  # las automatizaciones mandan su propio aviso
+            self._notifier.banner("Espera tu visto bueno al plan" if kind == "plan" else "Necesita tu permiso", title)
         return self.get(approval_id)
 
     def decide(self, approval_id: str, approve: bool, *, scope: str = "once", note: str = "") -> dict[str, Any]:

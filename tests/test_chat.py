@@ -94,6 +94,21 @@ async def test_conversacion_privada_ni_lee_ni_escribe_memoria(jarvis, model):
     assert not any(r.schema and MEMORY_FIELD in r.schema["properties"] for r in model.requests)
 
 
+async def test_con_la_memoria_apagada_ni_consulta_ni_guarda_ni_lo_promete(jarvis, model):
+    await jarvis.memory.remember("El usuario prefiere el color violeta", type="preference", importance=9)
+    jarvis.settings.update("memory", {"enabled": False})
+    model.on(lambda r: not r.schema, call("memory_save", content="El usuario es celíaco", type="semantic", subject="salud"), "No he podido guardarlo.")
+    await say(jarvis, jarvis.chat.create()["id"], "Recuerda que soy celíaco")
+    request = next(r for r in model.requests if not r.schema)
+    assert not {"memory_save", "memory_search", "memory_forget"} & {t.name for t in request.tools}
+    assert "Lo que recuerdas" not in request.messages[-1].content and "la memoria está apagada" in request.messages[-1].content
+    await asyncio.sleep(0.05)
+    assert [m["content"] for m in jarvis.memory.list()] == ["El usuario prefiere el color violeta"]
+    private = jarvis.chat.create(private=True)["id"]
+    await say(jarvis, private, "Recuerda que soy zurdo")
+    assert "esta conversación es privada" in [r for r in model.requests if not r.schema][-1].messages[-1].content
+
+
 async def test_detener_conserva_lo_escrito(jarvis, model):
     async def slow(request):
         await asyncio.sleep(30)

@@ -90,7 +90,7 @@ function Memory({ s }: { s: Settings }) {
       <Setting title="Usar la memoria" hint="Si la desactivas, JARVIS no consulta ni guarda recuerdos. Los que hay se conservan.">
         <Switch checked={m.enabled} label="Usar la memoria" onChange={(enabled) => save('memory', { enabled })} />
       </Setting>
-      <Setting title="Aprender de las conversaciones" hint="Solo aprende de lo que escribes tú, nunca de los documentos ni de sus propias respuestas. Las conversaciones privadas no dejan rastro.">
+      <Setting title="Aprender de las conversaciones" hint="Solo aprende de lo que escribes tú, nunca de los documentos ni de sus propias respuestas. De las conversaciones privadas no aprende nada.">
         <Switch checked={m.auto_extract} disabled={!m.enabled} label="Aprender de las conversaciones" onChange={(auto_extract) => save('memory', { auto_extract })} />
       </Setting>
       <Setting title="Preguntar antes de guardar datos personales" hint="Salud, dinero, familia, creencias y otros datos delicados esperan a que los confirmes.">
@@ -119,7 +119,7 @@ function Autonomy({ s }: { s: Settings }) {
         <Setting title="Revisar cada resultado" hint="El Auditor comprueba lo que entrega cada agente y devuelve lo que no cumple.">
           <Switch checked={a.audit_tasks} label="Revisar cada resultado" onChange={(audit_tasks) => set({ audit_tasks })} />
         </Setting>
-        <Setting title="Intentos por paso" hint="Cuántas veces puede rehacer un paso antes de buscar otra salida.">
+        <Setting title="Intentos por paso" hint="Cuántas veces puede hacer un paso, contando la primera, antes de buscar otra salida.">
           <Num label="Intentos por paso" value={a.max_attempts} min={1} max={4} onSave={(max_attempts) => set({ max_attempts })} />
         </Setting>
         <Setting title="Agentes a la vez" hint="En un Mac con 16 GB lo más rápido es 1: los modelos se turnan la misma memoria.">

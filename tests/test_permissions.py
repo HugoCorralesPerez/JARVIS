@@ -16,6 +16,27 @@ async def test_nivel_1_crea_sin_preguntar_y_queda_registrado(jarvis):
     assert (row["status"], row["level"], row["agent_id"]) == ("ok", 1, "coder")
 
 
+async def test_si_lo_pides_macos_avisa_de_que_espera_tu_permiso(jarvis, monkeypatch):
+    shown = []
+    monkeypatch.setattr("jarvis.core.notifications.subprocess.Popen", lambda order, **_: shown.append(order[-2:]))
+    ctx = context(jarvis, run_id=run_row(jarvis))
+    (ctx.workspace.root / "a.txt").write_text("original")
+
+    async def ask(text: str, yes: bool):
+        job = asyncio.create_task(jarvis.executor.execute(call("files_write", path="a.txt", content=text), ctx))
+        jarvis.approvals.decide((await approval(jarvis))["id"], yes)
+        await job
+
+    await ask("uno", False)
+    assert shown == []  # apagado de fábrica
+    jarvis.settings.update("general", {"notify_desktop": True})
+    await ask("dos", False)
+    assert len(shown) == 1 and shown[0][0] == "Necesita tu permiso" and "a.txt" in shown[0][1]
+    assert jarvis.db.value("SELECT COUNT(*) FROM notifications") == 0  # la interfaz ya lo enseña: no se repite en Avisos
+    jarvis.notifier.send("Trabajo terminado", "Listo")
+    assert shown[1:] == [["Trabajo terminado", "Listo"]]
+
+
 async def test_modificar_lo_ajeno_exige_confirmacion_y_respeta_el_no(jarvis):
     ctx = context(jarvis)
     target = ctx.workspace.root / "importante.txt"
