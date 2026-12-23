@@ -21,7 +21,13 @@ if [ "$(cat .installed 2>/dev/null || true)" != "$wanted" ]; then
 fi
 
 case "${1:-build}" in
-  build)     ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build --outDir "$ROOT/frontend/dist" --emptyOutDir ;;
+  build)     ./node_modules/.bin/tsc --noEmit
+             ./node_modules/.bin/vite build --outDir "$WEB/dist" --emptyOutDir
+             # Las piezas nuevas primero y la portada al final. Las viejas se quedan una semana: una pestaña abierta aún las puede pedir.
+             mkdir -p "$ROOT/frontend/dist/assets"
+             rsync -a --exclude index.html "$WEB/dist/" "$ROOT/frontend/dist/"
+             cp "$WEB/dist/index.html" "$ROOT/frontend/dist/index.html"
+             find "$ROOT/frontend/dist/assets" -type f -mtime +7 -delete ;;
   typecheck) ./node_modules/.bin/tsc --noEmit ;;
   test)      ./node_modules/.bin/vitest run ;;
   e2e)       shift

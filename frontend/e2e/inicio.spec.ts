@@ -49,6 +49,20 @@ test('⌘K encuentra un documento y lo abre solo con el teclado', async ({ page 
   await expect(page).not.toHaveURL(/document=/)
 })
 
+test.describe('JARVIS se actualiza con una pestaña abierta', () => {
+  test.use({ quiet: [/Failed to load resource|module script|dynamically imported/] })
+  test('la pestaña carga la versión nueva y llega adonde iba', async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    let missing = 0
+    await page.route(/\/assets\/agents-[^/]+\.js$/, (route) => (missing++ ? route.continue() : route.fulfill({ status: 404 })))
+    await page.getByRole('navigation', { name: 'Secciones' }).first().getByRole('link', { name: /^Agents/ }).click()
+    await expect(page).toHaveURL(/\/agents/)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agents')
+    expect(missing).toBeGreaterThan(1)
+  })
+})
+
 test('una dirección que no existe lo dice y ofrece volver', async ({ page }) => {
   await page.goto('/no-existe')
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

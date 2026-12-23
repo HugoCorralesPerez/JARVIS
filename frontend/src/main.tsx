@@ -12,8 +12,10 @@ import './styles/ui.css'
 import './styles/shell.css'
 import './styles/features.css'
 
-/** Cada sección se descarga la primera vez que se abre. */
-const page = (load: () => Promise<Record<string, any>>, name: string) => async () => ({ Component: (await load())[name] })
+/** Cada sección se descarga la primera vez que se abre. Si falta porque hay una versión nueva, se espera a que recargue. */
+const page = (load: () => Promise<Record<string, any> | undefined>, name: string) => async () => ({
+  Component: ((await load()) ?? (await new Promise<never>(() => {})))[name],
+})
 const projects = () => import('./features/projects')
 
 const router = createBrowserRouter([
@@ -37,6 +39,16 @@ const router = createBrowserRouter([
     ],
   },
 ])
+
+/** Si JARVIS se ha actualizado con esta pestaña abierta, puede pedir piezas que ya no existen: se carga la versión nueva. */
+window.addEventListener('vite:preloadError', (event) => {
+  if (Date.now() - Number(sessionStorage.getItem('jarvis.recarga')) < 20_000) return // no era eso: que se vea el fallo
+  sessionStorage.setItem('jarvis.recarga', String(Date.now()))
+  event.preventDefault()
+  const to = router.state.navigation.location
+  if (to) location.assign(to.pathname + to.search + to.hash)
+  else location.reload()
+})
 
 connect()
 createRoot(document.getElementById('root')!).render(
