@@ -102,11 +102,23 @@ Medido en este Mac (M5, 16 GB) el 23 de diciembre de 2026 con `scripts/bench_mod
 
 Aciertan lo mismo y el 9B tarda unas tres veces más, así que no compensa como modelo general.
 
+**¿Y para el Programador?** En esa tabla el 9B programa mejor, así que se midió aparte: tres encargos completos, en los que el agente escribe, prueba y corrige como en una misión, y al final se le pasan pruebas que no conoce.
+
+| | 4B | 9B |
+|---|---|---|
+| Código correcto a la primera, sin poder probarlo | 6/12 | 9/12 |
+| Elegir la herramienta adecuada para programar | 8/8 | 5/8 |
+| Programas correctos al terminar el encargo | 6/6 | 3/3 |
+| Tiempo por encargo | 5,5 minutos de media | 6,4 minutos de media |
+
+El 9B acierta más a la primera, pero el 4B corrige lo suyo al ver fallar sus pruebas y llega al mismo sitio antes y con menos memoria. Por eso todos siguen con el 4B. En dos de sus seis encargos, el programa estaba bien y aun así no lo dio por terminado a tiempo.
+
 **En qué fallaron.** El 4B perdió un importe al leer cifras como `1.234,50`. El 9B dijo que no encontraba una garantía sin haberla buscado. Ninguno calculó un porcentaje en su primera consulta.
 
 **Qué no demuestra esta tabla**
 
-- Con una vuelta, un caso de diferencia puede ser azar. Que el 9B programe mejor es un indicio, no una conclusión.
+- Con una vuelta, un caso de diferencia puede ser azar. Los encargos completos son dos vueltas con el 4B y una con el 9B.
+- La velocidad es con el Mac libre. Con otras aplicaciones trabajando baja a unos 20 tokens/s, y con la batería casi agotada, a 10.
 - Los casos de código del 4B se midieron aparte, después de corregir la prueba, que no admitía mirar antes la carpeta.
 - Al terminar con el 9B, el Mac usaba 4,5 GB de memoria de intercambio. Con más memoria libre podría ir más rápido.
 - No se ha probado a tener los dos cargados a la vez.
