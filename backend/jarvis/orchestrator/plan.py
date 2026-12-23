@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from ..core.util import all_required
+from ..tools.python import unknown_names
 from ..tools.registry import MADE_UP
 
 FILE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w-]+\.(?:md|docx|html|txt|py|js|ts|json|csv|xlsx|svg|png|sql|css))\b")
@@ -222,8 +223,10 @@ def verify(
             continue
         try:
             if path.suffix == ".py":
-                ast.parse(path.read_text(encoding="utf-8"))
+                ast.parse(text := path.read_text(encoding="utf-8"))
                 check(f"{path.name} es Python válido", True)
+                if odd := list(unknown_names(text).values()):
+                    check(f"{path.name} usa nombres que no existen", False, "; ".join(odd[:8]), sure=False)
             elif path.suffix == ".json":
                 json.loads(path.read_text(encoding="utf-8"))
                 check(f"{path.name} es JSON válido", True)

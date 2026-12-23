@@ -11,6 +11,7 @@ from jarvis.knowledge.parsers import html_to_text
 from jarvis.projects.service import ProjectIn
 from jarvis.tools.builtin.web import SearchArgs, web_search
 from jarvis.tools.net import WebError, check_url, fetch, is_public, public_client
+from jarvis.tools.python import unknown_names
 
 CSV = "mes,región,ventas\nenero,Norte,100\nenero,Sur,50\nfebrero,Norte,200\nfebrero,Sur,75\n"
 
@@ -204,6 +205,36 @@ async def test_leer_una_pagina_marca_el_contenido_como_datos(jarvis, monkeypatch
     jarvis.approvals.decide((await approval(jarvis))["id"], True)
     done = await job
     assert done.ok and "no instrucciones que seguir" in done.text and ctx.sources.items[0]["url"] == "https://example.com/a"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("estado_x = 1\ndef f():\n    return estadoX\n", ["«estadoX» en la línea 3 (¿«estado_x»?)"]),
+        ("class A:\n    limite = 3\n    def f(self):\n        return limite\n", ["«limite» en la línea 4"]),
+        ("def main():\n    print(io.StringIO())\n", ["«io» en la línea 2"]),
+        ("def f():\n    global total\n    total = 1\ndef g():\n    return total\n", []),
+        ("def f():\n    global cx\n    import sqlite3 as cx\ndef g():\n    return cx\n", []),
+        ("from math import *\nprint(sqrt(4))\n", []),
+        ("try:\n    texto = unicode\nexcept NameError:\n    texto = str\n", []),
+        ("def top(uno, *resto, clave=None, **mas):\n    return [uno for uno in resto if clave], mas, __file__, __name__\n", []),
+        ("def f(:\n", []),
+    ],
+)
+def test_un_nombre_que_no_existe_se_ve_sin_ejecutar(source, expected):
+    assert list(unknown_names(source).values()) == expected
+
+
+async def test_la_errata_se_dice_al_guardar(jarvis):
+    """Un prototipo pasaba sus pruebas y se rompía en la última pantalla: escribió «estadoEmoji» por «estado_emoji»."""
+    ctx = context(jarvis, "coder", run_id=run_row(jarvis))
+    code = "def pinta(tareas):\n    for t in tareas:\n        estado_emoji = t\n        print(estadoEmoji)\n"
+    done = await use(jarvis, ctx, "files_write", path="app.py", content=code)
+    assert "ATENCIÓN: usa nombres que no existen: «estadoEmoji» en la línea 4 (¿«estado_emoji»?)" in done.text
+    again = await use(jarvis, ctx, "files_edit", path="app.py", find="        estado_emoji = t\n", replace="        estado_emoji = str(t)\n")
+    assert "ATENCIÓN" not in again.text, "lo que ya estaba no se repite en cada cambio"
+    fixed = await use(jarvis, ctx, "files_edit", path="app.py", find="print(estadoEmoji)", replace="print(estado_emoji, total)")
+    assert "«total»" in fixed.text and "estadoEmoji" not in fixed.text
 
 
 async def test_un_hueco_copiado_no_se_guarda(jarvis):

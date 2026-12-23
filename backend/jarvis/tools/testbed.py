@@ -14,6 +14,7 @@ import shutil
 import tempfile
 import warnings
 from collections.abc import Iterable, Iterator
+from contextlib import suppress
 from pathlib import Path
 
 from .sandbox import KIT_FOLDER
@@ -67,8 +68,9 @@ def _modules(path: Path, tree: ast.Module) -> dict[str, ast.Module]:
         other = path.parent / f"{name}.py"
         if name in found or not name.isidentifier() or not other.is_file() or other.is_symlink():
             continue
-        if parsed := _tree(other.read_text(encoding="utf-8", errors="replace")[:200_000]):
-            found[name] = parsed
+        with suppress(OSError):
+            if parsed := _tree(other.read_text(encoding="utf-8", errors="replace")[:200_000]):
+                found[name] = parsed
     return found
 
 

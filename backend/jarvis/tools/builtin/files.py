@@ -22,6 +22,7 @@ from ...core.redact import redact
 from ...core.util import clip
 from ...knowledge.parsers import extract
 from ..javascript import broken
+from ..python import unknown_names
 from ..registry import Tool, ToolContext, ToolResult
 from ..sandbox import KIT
 from ..testbed import hand_over, starter
@@ -213,14 +214,17 @@ def _closest(name: str, lines: list[str], key: list[str]) -> str:
     return f"{problem} Líneas {best + 1} a {best + size}, tal como están:\n{shown}\nCopia de ahí el fragmento, o escribe el archivo entero con files_write"
 
 
-def _mistakes(path: Path, content: str) -> str:
-    """Un error de escritura se dice al momento, sin esperar a ejecutar nada."""
+def _mistakes(path: Path, content: str, before: str = "") -> str:
+    """Un error de escritura se dice al momento, sin esperar a ejecutar nada. Lo que ya estaba en tu archivo no se comenta."""
     if len(content) > 200_000:
         return ""
     try:
         if path.suffix == ".py":
             with warnings.catch_warnings(action="ignore"):
                 compile(content, path.name, "exec", dont_inherit=True)  # solo lo analiza: no se ejecuta
+            already = unknown_names(before) if before else {}
+            if odd := [said for name, said in unknown_names(content).items() if name not in already]:
+                return f"\nATENCIÓN: usa nombres que no existen: {'; '.join(odd[:8])}. Fallará al llegar ahí.\nCorrígelo antes de seguir"
         elif path.suffix == ".json":
             json.loads(content)
     except SyntaxError as error:
@@ -298,10 +302,10 @@ async def files_write(ctx: ToolContext, args: WriteArgs) -> ToolResult:
 async def files_edit(ctx: ToolContext, args: EditArgs) -> ToolResult:
     ctx.workspace.resolve(args.path, write=True)
     path = ctx.workspace.existing(args.path)
-    _, after = _replaced(path, args)
+    before, after = _replaced(path, args)
     artifact = save(ctx, path, after)
     hand_over(ctx.workspace.root, path, after)
-    warning = _mistakes(path, after) or await _dead_page(ctx, path)
+    warning = _mistakes(path, after, before) or await _dead_page(ctx, path)
     return ToolResult(f"Modificado {ctx.workspace.display(path)}{warning}", {"artifact": artifact})
 
 

@@ -50,6 +50,7 @@ Primera versión completa.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.
 - Las pruebas del Programador se estorbaban al usar todas la misma base de datos, y lo que dejaba una ronda rompía la siguiente: podía pasar diez minutos arreglándolas. Ahora cada ronda corre en una copia limpia y recibe escrito cómo empezar cada prueba con sus propios datos.
 - Cuando la conversación no cabía entera, el modelo veía trozos de sus propios archivos y al reescribirlos copiaba el hueco. Ahora no se le enseñan a medias, y un archivo con esa marca no se guarda.
+- Una errata en un nombre (`estadoEmoji` por `estado_emoji`) no se veía hasta llegar a esa línea. Ahora se dice al guardar el archivo. Tampoco se da por bueno un programa que nadie ha ejecutado.
 - Un prototipo podía pasar todas sus pruebas de Python y tener la pantalla muerta por un error en su JavaScript. Ahora se comprueba al escribir la página y otra vez al darla por buena.
 - El Programador elegía bibliotecas que no están en el entorno aislado, como Flask, y lo descubría al ejecutar. Ahora se le avisa al escribir el archivo y se le dice con qué cuenta.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.

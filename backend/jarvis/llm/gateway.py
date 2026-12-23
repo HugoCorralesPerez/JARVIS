@@ -270,7 +270,11 @@ class ModelGateway:
             conversation = [
                 *messages,
                 Message("assistant", raw[:4000]),
-                Message("user", f"Ese JSON no es válido: {problem}. Devuelve solo el JSON completo y corregido."),
+                Message(
+                    "user",
+                    f"Ese JSON no es válido: {problem}. Devuelve solo el JSON completo y corregido, "
+                    "como si fuera el primero: que ninguno de sus textos hable de esta corrección.",
+                ),
             ]
         raise ModelError(f"El modelo no consiguió dar una respuesta válida: {problem}", code="invalid_model_output")
 

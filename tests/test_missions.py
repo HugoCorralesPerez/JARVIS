@@ -226,6 +226,19 @@ def test_al_adelgazar_la_conversacion_no_quedan_trozos_que_copiar(jarvis):
         assert [len(m.tool_calls) for m in fitted if m.tool_calls] == [2, 2, 2, 1], "ninguna otra petición se pierde"
 
 
+async def test_un_programa_que_nadie_ha_ejecutado_no_se_da_por_bueno(jarvis, model):
+    """El auditor lee el código, pero no lo ejecuta: que alguien lo haya hecho lo comprueba el programa."""
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py")))
+    model.on("Eres el Programador", call("files_write", path="app.py", content="print(2 + 2)\n"), "Está en app.py.",
+             call("script_run", path="app.py"), "Funciona: escribe 4.")
+    run = await finish(jarvis, jarvis.missions.create("Haz un programa")["id"])
+    task = jarvis.missions.tasks(run["id"])[0]
+    assert run["status"] == "completed" and task["attempts"] == 2 and task["output"] == "Funciona: escribe 4."
+    orders = [r.messages[-1].content for r in model.requests if "Eres el Programador" in r.messages[0].content]
+    assert any("nadie ha ejecutado app.py" in order for order in orders)
+
+
 async def test_los_datos_inventados_se_confiesan(jarvis, model):
     """Sin nada que analizar, el Analista se fabricó 50 tareas al azar y sacó estadísticas de ellas."""
     jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
@@ -241,14 +254,14 @@ async def test_los_datos_inventados_se_confiesan(jarvis, model):
 
 async def test_un_archivo_que_no_cabe_en_un_mensaje_se_repite_y_llega(jarvis, model):
     """El ejemplo del propio encargo se quedaba sin prototipo ni informe: la herramienta se cortaba y nadie se enteraba."""
-    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="app.py")))
-    model.on("Eres el Programador", Completion("Ahora creo app.py.", truncated=True, cut_call=True, completion_tokens=4096),
-             call("files_write", path="app.py", content="print('hola')\n"), "Está en app.py.")
-    run = await finish(jarvis, jarvis.missions.create("Haz un programa")["id"])
+    model.wants(PLAN_FIELD, plan(step("Programar", "coder", deliverable="guia.md")))
+    model.on("Eres el Programador", Completion("Ahora creo guia.md.", truncated=True, cut_call=True, completion_tokens=4096),
+             call("files_write", path="guia.md", content="# Guía\n\nHola\n"), "Está en guia.md.")
+    run = await finish(jarvis, jarvis.missions.create("Escribe una guía")["id"])
     task = jarvis.missions.tasks(run["id"])[0]
     assert run["status"] == "completed" and task["attempts"] == 1, run["error"]
     first, second, third = [r for r in model.requests if "Eres el Programador" in r.messages[0].content]
-    assert "NO SE HA GUARDADO NADA" in second.messages[-1].content and second.messages[-2].content == "Ahora creo app.py."
+    assert "NO SE HA GUARDADO NADA" in second.messages[-1].content and second.messages[-2].content == "Ahora creo guia.md."
     assert (first.max_tokens, second.max_tokens, third.max_tokens) == (8192, 8192, 8192), "si la conversación es corta, sobra sitio"
 
 

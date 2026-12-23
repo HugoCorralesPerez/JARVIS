@@ -49,6 +49,7 @@ PATIENT = ("queued", "awaiting_plan", "waiting_approval")  # no estaban trabajan
 FINAL = ("completed", "failed", "cancelled")
 JSON_FIELDS: dict[str, Any] = {"options": {}, "plan": None, "budget": {}, "usage": {}, "audit": None}
 RETRY_WAITS = (3, 10, 30)
+RUNNERS = frozenset({"tests_run", "script_run", "code_run", "shell_run"})  # con lo que se demuestra que un programa funciona
 
 # Si el planificador falla, se elige agente por el vocabulario del encargo.
 HINTS = (
@@ -829,11 +830,15 @@ class MissionService:
         artifacts = [a for a in self._s.artifacts.list(run_id=run["id"]) if a["task_id"] == task["id"]]
         checks = verify(workspace.root, workspace.files(), task["deliverable"], output, artifacts, calls)
         checks += await self._pages_work(workspace, artifacts)
+        tools = self._s.runner.offered(self._s.agents.usable(task["agent_id"]))
+        programs = [Path(a["path"]).name for a in artifacts if a["path"].endswith((".py", ".js", ".mjs"))]
+        if programs and RUNNERS & set(tools) and not any(c["tool"] in RUNNERS for c in calls):
+            told = f"nadie ha ejecutado {' ni '.join(programs[:4])}: pruébalo y corrige lo que falle"
+            checks.append({"name": "El programa se ha probado", "ok": False, "detail": told, "sure": False})
         if problem:
             checks.append({"name": "Terminó el trabajo", "ok": False, "detail": problem, "sure": True})
         failed = [c for c in checks if not c["ok"]]
         absent = [name for name in expected_files(task["deliverable"]) if any(c["name"] == f"Existe {name}" for c in failed)]
-        tools = self._s.runner.offered(self._s.agents.usable(task["agent_id"]))
         audit = Audit(
             approved=not failed,
             issues=[
