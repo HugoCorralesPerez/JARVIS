@@ -194,7 +194,13 @@ class AgentRunner:
                     pending.pop(0)
                     transcript.append(Message("tool", self._told(call, outcome), tool_call_id=call.id, tool_name=call.name))
                     calls.append(
-                        {"id": outcome.call_id, "tool": call.name, "status": outcome.status, "summary": one_line(outcome.text, 160)}
+                        {
+                            "id": outcome.call_id,
+                            "tool": call.name,
+                            "about": one_line(str(call.arguments.get("path") or call.arguments.get("command") or ""), 120),
+                            "status": outcome.status,
+                            "summary": one_line(outcome.text, 160),
+                        }
                     )
                     persist()
                 await control.checkpoint()

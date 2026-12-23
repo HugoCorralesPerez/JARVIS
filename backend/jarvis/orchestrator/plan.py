@@ -54,6 +54,10 @@ class MissionPlan(BaseModel):
             if wrong := [d for d in task.depends_on if not 1 <= d < number]:
                 raise ValueError(f"La tarea {number} solo puede depender de tareas anteriores, no de {wrong}")
         self.summary = COUNTED.sub(lambda said: f"{len(self.tasks)} {said[1]}" if len(self.tasks) > 1 else "una sola tarea", self.summary)
+        numbers = {c: [int(n) for n in re.findall(r"(?i)\btarea\s+(\d+)", c)] for c in self.success_criteria}
+        self.success_criteria = [
+            c for c, cited in numbers.items() if all(1 <= n <= len(self.tasks) for n in cited)
+        ] or self.success_criteria
         return self
 
 

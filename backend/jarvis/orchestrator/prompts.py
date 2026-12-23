@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..core.util import clip
@@ -86,14 +87,20 @@ def assignment(
     task: dict[str, Any],
     position: tuple[int, int],
     inputs: list[dict[str, Any]],
+    others: list[dict[str, Any]],
     files: list[str],
     tools: list[str],
 ) -> str:
-    """Todo lo que un agente necesita para trabajar solo."""
+    """Todo lo que un agente necesita para trabajar solo, y lo que no le toca: sin saberlo, se adelantaba y lo hacía él."""
     parts = [objective(goal, criteria)] if position[1] > 1 else []
     parts.append(f"TU ENCARGO{f' ({position[0]} de {position[1]})' if position[1] > 1 else ''}: {task['title']}\n{task['instructions']}")
     if task["deliverable"]:
         parts.append(f"RESULTADO ESPERADO\n{task['deliverable']}")
+    if others:
+        parts.append(
+            "DE ESTO SE ENCARGAN OTROS (no lo hagas tú)\n"
+            + "\n".join(f"- {o['title']}{f': {clip(o["deliverable"], 160)}' if o['deliverable'] else ''} ({o['agent_id']})" for o in others)
+        )
     if inputs:
         direct = set(task["depends_on"])
         share = max(1200, 6500 // max(1, len(direct)))
@@ -115,6 +122,17 @@ def excerpt(text: str, limit: int) -> str:
     """Un extracto que no parezca un trabajo a medias: el auditor rechazaba documentos completos por «estar cortados»."""
     omitted = f"{len(text) - limit:,}".replace(",", ".")
     return clip(text, limit, f"\n\n[… AQUÍ EL PROGRAMA OMITE {omitted} CARACTERES PARA ABREVIAR. El original está completo …]\n\n")
+
+
+def _fell(call: dict[str, Any]) -> bool:
+    return call["status"] != "ok" or re.search(r"Código de salida: [1-9]", call["summary"]) is not None
+
+
+def log(calls: list[dict[str, Any]]) -> str:
+    """Cómo ha quedado cada cosa. Con el historial entero, el auditor rechazaba trabajos por fallos ya corregidos."""
+    what = [("files_write" if c["tool"] == "files_edit" else c["tool"], c.get("about", "")) for c in calls]
+    kept = [c for i, c in enumerate(calls) if what[i] not in what[i + 1 :] or not (what[i][1] or _fell(c))]
+    return "\n".join(f"- {c['tool']} ({c['status']}): {c['summary']}" for c in kept[-12:]) or "- Ninguna"
 
 
 def evidence(checks: list[dict[str, Any]]) -> str:

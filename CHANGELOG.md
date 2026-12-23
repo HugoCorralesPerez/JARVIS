@@ -45,6 +45,8 @@ Primera versión completa.
 - Al presentar el resultado, JARVIS podía decir que había corregido un archivo sin tocarlo. Ahora solo puede corregir su texto, y el programa añade la lista de lo que no se ha hecho.
 - Una misión entera podía perderse por una sola tarea con pegas, incluso por una sospecha equivocada sobre su texto. Ahora lo entregado se conserva, los demás agentes saben con qué fallos lo reciben y JARVIS te los enumera al final.
 - El Auditor rechazaba documentos completos por «estar cortados»: le llegaba un extracto sin decirle que lo era. Ahora se le dice y ve bastante más.
+- El Auditor devolvía trabajos por fallos ya corregidos, porque leía el historial entero. Ahora ve cómo ha quedado cada cosa.
+- Un agente podía adelantarse y hacer también la tarea del siguiente. Ahora sabe de qué se encargan los demás.
 - El Analista, sin datos que analizar, se los inventaba y sacaba estadísticas de ellos. El plan ya no le da tareas sin datos y, si un programa los genera al azar, el resultado tiene que decirlo.
 - Un informe sin fuentes podía acabar con una lista de referencias inventadas. El programa quita las citas que no corresponden a nada consultado.
 - El Programador no podía probar una web, porque en el entorno aislado no hay red y un servidor no arranca. Ahora tiene `probar_web`, que entrega la petición directamente al programa. Y si no lo usa, el programa pide las páginas él mismo al pasar las pruebas.
@@ -56,6 +58,7 @@ Primera versión completa.
 - Si se investigaba sin fuentes (internet apagado y nada en tus documentos), el resultado parecía contrastado. Ahora se avisa en el plan, en el documento y en la entrega.
 - Dos misiones esperando tu respuesta dejaban en cola a todas las demás. Ahora ceden su sitio, y la que hace cola explica por qué.
 - Si movías la carpeta del proyecto, `./jarvis setup` fallaba y JARVIS no arrancaba. Ahora se adapta sin repetir descargas.
+- Si JARVIS se actualizaba con una pestaña abierta, al cambiar de sección podía fallar. Ahora la pestaña carga la versión nueva y va adonde ibas.
 - Al cancelar o borrar una tarea, las que esperaban por ella seguían marcadas como bloqueadas.
 - «Leer las respuestas en voz alta» leía también las de lo escrito. Ahora solo contesta hablando a lo que dictas, y Safari también la deja sonar. Cortarla antes de que empiece ya no muestra un error.
 - En Safari, las métricas se salían de la pantalla en ventanas estrechas.

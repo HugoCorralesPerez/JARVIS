@@ -692,7 +692,9 @@ class MissionService:
         state = loads(self._db.value("SELECT state FROM run_tasks WHERE id = ?", (task_id,)))
         criteria = (run["plan"] or {}).get("success_criteria", [])
         inputs = self._inputs(task, tasks)
-        brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40), tools)
+        done = {task["key"], *(i["key"] for i in inputs)}
+        others = [t for t in tasks.values() if t["key"] not in done]
+        brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, others, ctx.workspace.listing(40), tools)
         attempts, waits = task["attempts"], 0
         messages: list[Message] | None = None
         if state is None:
@@ -782,7 +784,9 @@ class MissionService:
             ctx = self._context(run, agent, tools, sources, task_id)
             ctx.on_wait = lambda active: self._on_wait(run_id, task_id, active)
             task = {**task, "agent_id": agent["id"], "instructions": instructions}
-            brief = prompts.assignment(run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, ctx.workspace.listing(40), tools)
+            brief = prompts.assignment(
+                run["goal"], criteria, task, (task["seq"], len(tasks)), inputs, others, ctx.workspace.listing(40), tools
+            )
             messages, state, calls = [Message("system", self._s.runner.system_prompt(agent, tools)), Message("user", brief)], None, []
             attempts, maximum = 0, 1
             self._s.runner.message(run_id, task_id, "jarvis", agent["id"], "assignment", brief)
@@ -864,9 +868,9 @@ class MissionService:
                 Message(
                     "user",
                     f"ENCARGO\n{task['title']}\n{clip(task['instructions'], 2500)}\n\nRESULTADO ESPERADO\n{task['deliverable']}\n\n"
-                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}\nHERRAMIENTAS USADAS\n"
-                    + ("\n".join(f"- {c['tool']} ({c['status']}): {c['summary']}" for c in calls[-12:]) or "- Ninguna")
-                    + f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{prompts.excerpt(output, 6000)}"
+                    f"COMPROBACIONES AUTOMÁTICAS\n{prompts.evidence(checks)}\n{prompts.BARE if bare else ''}\n"
+                    f"HERRAMIENTAS USADAS (cómo ha quedado cada cosa)\n{prompts.log(calls)}"
+                    f"\n\nRESPUESTA DE {task['agent_id'].upper()}\n{prompts.excerpt(output, 6000)}"
                     + (f"\n\nARCHIVOS ENTREGADOS\n{files}" if files else ""),
                 ),
             ]

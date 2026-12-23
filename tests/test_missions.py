@@ -50,7 +50,27 @@ async def test_mision_completa_con_archivos_reales_y_mensajes_entre_agentes(jarv
     assert {("jarvis", "researcher", "assignment"), ("researcher", "auditor", "result"), ("auditor", "jarvis", "approval")} <= routes
     brief = next(m["content"] for m in detail["messages"] if m["to_agent"] == "strategist")
     assert "tres datos relevantes" in brief, "el resultado de la primera tarea debe llegar a la segunda"
+    first = next(m["content"] for m in detail["messages"] if m["to_agent"] == "researcher")
+    assert "DE ESTO SE ENCARGAN OTROS (no lo hagas tú)\n- Escribir informe: informe.md (strategist)" in first, "si no lo sabe, se adelanta"
+    assert "SE ENCARGAN OTROS" not in brief, "lo que ya está hecho no es de otros: es su material"
     assert jarvis.db.one("SELECT 1 AS yes FROM events WHERE type = 'run.completed'")
+
+
+async def test_el_auditor_ve_como_ha_quedado_el_trabajo_y_no_los_fallos_ya_corregidos(jarvis, model):
+    """Con el historial entero, rechazaba un programa terminado porque su primera prueba había fallado."""
+    jarvis.settings.update("permissions", {"levels": {"3": "auto"}})
+    check = "from suma import suma\n\ndef test_suma():\n    assert suma(2, 2) == 4\n"
+    model.on("Eres el Programador",
+             call("files_write", path="otro.py", content="raise SystemExit(3)\n"), call("script_run", path="otro.py"),
+             call("files_write", path="suma.py", content="def suma(a, b):\n    return a - b\n"), call("files_write", path="test_suma.py", content=check),
+             call("tests_run"), call("files_edit", path="suma.py", find="a * b", replace="a + b"), call("files_edit", path="suma.py", find="a - b", replace="a + b"),
+             call("tests_run"), "Hecho: suma.py funciona y otro.py queda pendiente.")
+    run = await finish(jarvis, jarvis.missions.assign("coder", "Escribe suma.py con sus pruebas")["id"])
+    seen = next(r.messages[-1].content for r in model.requests if r.schema and AUDIT_FIELD in r.schema["properties"])
+    seen = seen.split("HERRAMIENTAS USADAS")[1].split("RESPUESTA DE")[0]
+    assert "TODAS LAS PRUEBAS PASAN: 1" in seen and "HAY PRUEBAS QUE FALLAN" not in seen and "no aparece en suma.py" not in seen, run["status"]
+    assert "Código de salida: 3" in seen, "lo que falló y nadie arregló, sí"
+    assert "Modificado suma.py" in seen and "Creado suma.py" not in seen, "de cada archivo, lo último"
 
 
 async def test_una_investigacion_sin_fuentes_lo_dice_aunque_el_modelo_lo_calle(jarvis, model):
@@ -425,7 +445,10 @@ def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
     shape = plan_shape(team, goal=goal)
     with pytest.raises(ValueError, match="La tarea 2 .* pide medir el programa"):
         shape.model_validate(draft)
-    assert shape.model_validate(draft).summary == "Se divide en 3 tareas.", "si insiste, se acepta: vale más ese plan que ninguno"
+    draft["success_criteria"] = ["El informe cita la tarea 3", "La tarea 2 acaba antes que la tarea 5"]
+    kept = shape.model_validate(draft)
+    assert kept.summary == "Se divide en 3 tareas.", "si insiste, se acepta: vale más ese plan que ninguno"
+    assert kept.success_criteria == ["El informe cita la tarea 3"], "no hay tarea 5"
     assert plan_shape(team, goal=goal).model_validate({**draft, "tasks": [draft["tasks"][0], report]}), "el informe sí tiene sentido"
     assert plan_shape(team, goal="Desarrolla un prototipo y mide su rendimiento").model_validate(draft)
     draft["tasks"][0]["deliverable"] = "ventas.csv"
