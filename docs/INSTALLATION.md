@@ -91,12 +91,22 @@ Antes de cambiar nada comprueba la copia y guarda la situación actual, así que
 ## Actualizar
 
 1. `./jarvis backup`
-2. Sustituye el código (con Git, `git pull`).
+2. Pon el código nuevo en esta carpeta.
 3. `./jarvis setup` y `./jarvis restart`.
 
 Si hay cambios en los datos, se aplican solos al arrancar, con otra copia previa.
 
 Cambiar la versión de Ollama: edita `OLLAMA_VERSION` y `OLLAMA_SHA` en `jarvis` (la huella está en la página de versiones de Ollama) y repite `./jarvis setup`.
+
+## Mover la carpeta
+
+Puedes cambiarle el nombre o ponerla en otro sitio:
+
+1. `./jarvis stop`
+2. Mueve la carpeta entera.
+3. `./jarvis setup`. Adapta la instalación al sitio nuevo en un minuto; no repite las descargas ni toca tus datos.
+
+Para pasar a otro Mac, instala JARVIS allí y recupera una copia completa. Esto último no se ha probado en otro equipo.
 
 ## Desinstalar
 
@@ -116,6 +126,7 @@ Después borra la carpeta. No queda nada en otro sitio.
 | Todo va lento o el Mac se atasca | Settings → Modelos: usa el modelo pequeño también para los agentes que tengan el grande, o baja el contexto |
 | La primera respuesta tarda más | El modelo se está cargando. Se queda en memoria 10 minutos (configurable) |
 | «La sesión no es válida» | Recarga la página |
+| «La carpeta se ha movido desde que se instaló» | `./jarvis setup` ([más arriba](#mover-la-carpeta)) |
 | Un PDF «no tiene texto» | Está escaneado. JARVIS no lee imágenes; pásalo antes por el reconocimiento de texto de Vista Previa |
 | No oigo la voz o no transcribe | `./jarvis doctor` dice qué falta |
 | Activé los avisos de macOS y no salen | macOS los envía en nombre de «Editor de Scripts»: permítelo en Ajustes del Sistema → Notificaciones |

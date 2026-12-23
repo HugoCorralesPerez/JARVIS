@@ -364,7 +364,6 @@ class ProjectService:
         brief = {"task": {k: task[k] for k in ("id", "title", "status", "project_id", "agent_id", "due_date")}}
         if finished:
             self._bus.emit("task.completed", f"Tarea terminada: {data.title}", actor=actor, project_id=current["project_id"], data=brief)
-            self._announce_unblocked(task_id, actor)
         elif data.status != current["status"]:
             self._bus.emit(
                 "task.moved",
@@ -382,11 +381,19 @@ class ProjectService:
                 data=brief,
                 persist=bool(set(changes)),
             )
+        if data.status in CLOSED and current["status"] not in CLOSED:
+            self._announce_unblocked(self._waiting_on([task_id]), actor)
         return task
 
-    def _announce_unblocked(self, task_id: str, actor: str) -> None:
-        for row in self._db.all("SELECT task_id FROM task_dependencies WHERE depends_on = ?", (task_id,)):
-            task = self.task(row["task_id"])
+    def _waiting_on(self, task_ids: Strings) -> Strings:
+        """Las tareas que no pueden empezar hasta que terminen estas."""
+        rows = self._db.all(
+            "SELECT DISTINCT task_id FROM task_dependencies WHERE depends_on IN (SELECT value FROM json_each(?))", (dumps(task_ids),)
+        )
+        return [r["task_id"] for r in rows if r["task_id"] not in task_ids]
+
+    def _announce_unblocked(self, task_ids: Strings, actor: str) -> None:
+        for task in map(self.task, task_ids):
             if not task["waiting_for"] and task["status"] not in CLOSED:
                 if task["status"] == "blocked":
                     self._db.update("tasks", task["id"], {"status": "todo", "updated_at": now_iso()})
@@ -400,8 +407,16 @@ class ProjectService:
 
     def delete_task(self, task_id: str, actor: str = "user") -> None:
         task = self.task(task_id)
+        gone = self._db.all(
+            "WITH RECURSIVE branch(id) AS (SELECT ? UNION SELECT t.id FROM tasks t JOIN branch b ON t.parent_id = b.id) "
+            "SELECT t.id, t.status FROM tasks t JOIN branch USING (id)",
+            (task_id,),
+        )
+        ids = {r["id"] for r in gone}
+        freed = [t for t in self._waiting_on([r["id"] for r in gone if r["status"] not in CLOSED]) if t not in ids]
         self._db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         self._bus.emit("task.deleted", f"Tarea eliminada: {task['title']}", actor=actor, project_id=task["project_id"])
+        self._announce_unblocked(freed, actor)
 
     # ── Seguimiento ──────────────────────────────────────────────────
     def summary(self, project_id: str) -> dict[str, Any]:

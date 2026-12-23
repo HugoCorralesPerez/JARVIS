@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
-import { Broken, Shell } from './app/shell'
+import { Broken, NotFound, Shell } from './app/shell'
 import { Home } from './features/home'
 import { client } from './lib/data'
 import { connect } from './lib/live'
@@ -33,7 +33,7 @@ const router = createBrowserRouter([
       { path: 'activity', lazy: page(() => import('./features/activity'), 'ActivityPage') },
       { path: 'activity/:id', lazy: page(() => import('./features/run'), 'RunPage') },
       { path: 'settings', lazy: page(() => import('./features/settings'), 'SettingsPage') },
-      { path: '*', lazy: page(() => import('./app/shell'), 'NotFound') },
+      { path: '*', Component: NotFound },
     ],
   },
 ])

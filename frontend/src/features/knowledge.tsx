@@ -128,7 +128,7 @@ function Documents({ upload }: { upload: (files: File[], folder: string) => Prom
         {({ items, folders, supported }) =>
           !items.length ? (
             <Empty title="Dale algo que leer" big>
-              <p>Arrastra aquí tus documentos o elígelos con el botón de arriba. Después podrás preguntar por ellos y cada respuesta dirá de qué página sale.</p>
+              <p>Arrastra aquí tus documentos o elígelos con el botón de arriba. Después podrás preguntar por ellos y cada respuesta dirá de dónde sale.</p>
               <p className="small dim">Admite {['PDF', 'Word', 'Excel', 'PowerPoint', 'Markdown', 'texto', 'CSV', 'HTML'].join(', ')} y código: {supported.length} formatos en total.</p>
               <InboxButton />
             </Empty>

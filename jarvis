@@ -45,7 +45,11 @@ pid()   { # el proceso que tiene los datos abiertos, comprobando que de verdad e
   local id; id="$(cat "$DATA/jarvis.lock" 2>/dev/null || true)"
   [ -n "$id" ] && ps -p "$id" -o command= 2>/dev/null | grep -q -- "-m jarvis" && echo "$id"
 }
-ready() { [ -x "$PY" ] || die "JARVIS no está instalado todavía. Ejecuta: ./jarvis setup"; }
+ready() {
+  [ -x "$PY" ] && return
+  [ -L "$PY" ] && die "La carpeta se ha movido desde que se instaló. Ejecuta «./jarvis setup» para adaptarla: no repite las descargas ni toca tus datos"
+  die "JARVIS no está instalado todavía. Ejecuta: ./jarvis setup"
+}
 
 # ── Instalación ──────────────────────────────────────────────────────
 setup_python() {
@@ -62,7 +66,7 @@ setup_python() {
 
 setup_sandbox() {
   local env="$RUNTIME/envs/sandbox"
-  [ -x "$env/bin/python" ] || "$UV" venv --python 3.13 "$env" -q
+  [ -x "$env/bin/python" ] || "$UV" venv --clear --python 3.13 "$env" -q # «--clear»: si la carpeta se movió, el de antes ya no sirve
   say "Entorno aislado para ejecutar código"
   retry "$UV" pip install -q --python "$env/bin/python" -r "$ROOT/scripts/sandbox-requirements.txt" || die "No se pudo instalar el entorno aislado"
   # Compilado de antemano: dentro del recinto no se puede escribir y cada arranque tardaría segundos.
@@ -106,7 +110,7 @@ setup_voice() {
   local env="$RUNTIME/envs/voice"
   command -v ffmpeg >/dev/null || [ -x /opt/homebrew/bin/ffmpeg ] || warn "Falta ffmpeg: sin él no se puede transcribir (brew install ffmpeg)"
   say "Transcripción de voz"
-  [ -x "$env/bin/python" ] || "$UV" venv --python 3.13 "$env" -q
+  [ -x "$env/bin/python" ] || "$UV" venv --clear --python 3.13 "$env" -q
   # mlx-whisper declara torch pero no lo usa para transcribir: se evita bajar 80 MB inútiles.
   echo "torch ; sys_platform == 'never'" > "$RUNTIME/envs/voice-overrides.txt"
   retry "$UV" pip install -q --python "$env/bin/python" --override "$RUNTIME/envs/voice-overrides.txt" -r "$ROOT/scripts/voice-requirements.txt" \

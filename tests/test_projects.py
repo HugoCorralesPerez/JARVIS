@@ -29,6 +29,24 @@ def test_dependencias_bloquean_y_se_liberan(jarvis, project):
     assert jarvis.db.one("SELECT * FROM events WHERE type = 'task.unblocked'")
 
 
+@pytest.mark.parametrize("how", ["cancelar", "borrar", "borrar la que la contiene"])
+def test_cancelar_o_borrar_una_tarea_libera_a_las_que_la_esperaban(jarvis, project, how):
+    p = jarvis.projects
+    whole = p.create_task(project["id"], TaskIn(title="Permisos"))
+    a = p.create_task(project["id"], TaskIn(title="Pedir licencia", parent_id=whole["id"]))
+    other = p.create_task(project["id"], TaskIn(title="Pagar la tasa", depends_on=[a["id"]], parent_id=whole["id"]))
+    b = p.create_task(project["id"], TaskIn(title="Tirar tabique", depends_on=[a["id"]], status="blocked"))
+    c = p.create_task(project["id"], TaskIn(title="Pintar", depends_on=[a["id"], b["id"]], status="blocked"))
+    if how == "cancelar":
+        p.update_task(a["id"], {"status": "cancelled"})
+    else:
+        p.delete_task(a["id"] if how == "borrar" else whole["id"])
+    assert p.task(b["id"])["waiting_for"] == [] and p.task(b["id"])["status"] == "todo"
+    assert p.task(c["id"])["waiting_for"] == ["Tirar tabique"] and p.task(c["id"])["status"] == "blocked"
+    told = {e["message"] for e in jarvis.db.all("SELECT message FROM events WHERE type = 'task.unblocked'")}
+    assert told == {"Ya se puede empezar: Tirar tabique"} | (set() if how == "borrar la que la contiene" else {f"Ya se puede empezar: {other['title']}"})
+
+
 def test_no_se_permiten_ciclos_ni_dependencias_de_otro_proyecto(jarvis, project):
     p = jarvis.projects
     a = p.create_task(project["id"], TaskIn(title="A"))

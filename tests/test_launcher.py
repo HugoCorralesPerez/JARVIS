@@ -2,6 +2,7 @@
 
 import os
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -75,6 +76,21 @@ def test_una_copia_estropeada_no_cambia_nada(launcher, tmp_path):
     broken.write_bytes(b"esto no es una base de datos" * 100)
     result = launcher("restore", str(broken))
     assert result.returncode == 1 and "no se ha cambiado nada" in result.stdout
+
+
+def test_si_la_carpeta_se_ha_movido_dice_como_arreglarlo(tmp_path):
+    copy = tmp_path / "Mi JARVIS"
+    (copy / "backend/.venv/bin").mkdir(parents=True)
+    shutil.copy(ROOT / "jarvis", copy)
+
+    def start() -> str:
+        done = subprocess.run([copy / "jarvis", "start", "--sin-abrir"], env={**os.environ, "JARVIS_PORT": "9"}, capture_output=True, text=True, timeout=30)
+        assert done.returncode == 1
+        return done.stderr
+
+    assert "no está instalado todavía" in start()
+    (copy / "backend/.venv/bin/python").symlink_to(tmp_path / "sitio anterior/python")
+    assert "se ha movido" in start() and "./jarvis setup" in start()
 
 
 def test_ayuda_y_ordenes_desconocidas(launcher):
