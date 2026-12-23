@@ -4,7 +4,7 @@
 ./jarvis test
 ```
 
-Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su propio JARVIS con una base de datos temporal. **Ninguna toca tus datos.**
+Tarda unos 20 segundos: los grupos corren en paralelo y cada prueba monta su propio JARVIS con una base de datos temporal. **Ninguna toca tus datos.**
 
 | Orden | Añade |
 |---|---|

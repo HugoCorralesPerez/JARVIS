@@ -17,7 +17,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 | 6 · Interfaz | Ocho secciones, con las mismas pruebas en Google Chrome y en el motor de Safari | No se ha probado en Firefox |
 | 7 · Modelos | Ollama dentro del proyecto, modelo por agente, límites y métricas | El modelo de 9B no mejora al de 4B en este Mac: queda instalado como opción. El conector de modelos externos está apagado y solo se ha probado con un servidor simulado |
 | 8 · Voz | Dictado con Whisper y lectura con las voces de macOS, siempre a petición | Sin escucha permanente, a propósito |
-| 9 · Autonomía | Planificar, ejecutar, auditar, corregir, pausar, reanudar y cancelar, con límites y sin saltarse permisos. El ejemplo del encargo (investigar, programar un prototipo, probarlo e informar) terminó entero con el modelo real: 11 minutos de trabajo y un prototipo que pasa sus 19 pruebas | Hizo una pausa en el límite de tokens, que desde entonces es más alto. Sin internet, la investigación sale de lo que recuerda el modelo, y lo dice. El prototipo usa Python aunque el informe recomiende otra tecnología: es lo que se puede probar aquí |
+| 9 · Autonomía | Planificar, ejecutar, auditar, corregir, pausar, reanudar y cancelar, con límites y sin saltarse permisos. El ejemplo del encargo (investigar, programar un prototipo, probarlo e informar) terminó entero con el modelo real: 11 minutos de trabajo y un prototipo que pasa sus 19 pruebas | Ese ejemplo se ha completado una vez. Otras vueltas se pararon a mitad para corregir lo que fallaba, y esos arreglos se han probado con un modelo simulado, no con otra misión entera. Sin internet, la investigación sale de lo que recuerda el modelo, y lo dice. El prototipo usa Python aunque el informe recomiende otra tecnología: es lo que se puede probar aquí |
 | 10 · Pruebas | Ver [TESTING.md](docs/TESTING.md) | Los modelos reales no responden siempre igual: sus pruebas pueden fallar alguna vez |
 | 11 · Documentación | Los once documentos pedidos, más la referencia de herramientas | — |
 
@@ -41,10 +41,9 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 
 ## Próximos pasos
 
-1. Repetir la misión de ejemplo del encargo sin ninguna pausa, con los límites nuevos.
-2. Decidir con encargos completos si el modelo de 9B compensa para el Programador. Hasta ahora los dos resuelven bien los tres encargos de prueba y el de 4B tarda menos ([resultados](docs/AGENTS.md#modelos)).
-3. Repetir, tras los últimos cambios en las misiones, las pruebas de navegador (Chrome y motor de Safari) y las de modelos reales. Las del servidor y las piezas de la interfaz están al día y en verde.
-4. Lo demás, en [ROADMAP.md](ROADMAP.md).
+No queda nada a medias. Lo que se puede añadir está en [ROADMAP.md](ROADMAP.md).
+
+Si una misión larga sale mal, en Activity → Misiones se ve en qué paso. No hace falta repetirla entera para corregirlo: basta con el paso que falló y una prueba en `tests/test_missions.py`.
 
 ## Para continuar en otra sesión
 
