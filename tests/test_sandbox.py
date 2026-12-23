@@ -219,6 +219,69 @@ async def test_una_pagina_correcta_o_a_medio_rellenar_no_molesta(ready, path, co
     assert "ATENCIÓN" not in said, said
 
 
+SERVER = '''import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+tareas = []
+
+
+class Tareas(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self._answer(200, tareas)
+
+    def do_POST(self):
+        datos = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not datos.get("titulo"):
+            return self._answer(400, {"error": "Falta el título"})
+        tareas.append(datos)
+        self._answer(201, datos)
+
+    def do_DELETE(self):
+        raise KeyError("sin hacer")
+
+    def _answer(self, status, data):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    HTTPServer(("", 8000), Tareas).serve_forever()
+'''
+SERVER_TESTS = '''import pytest
+from probar_web import pedir
+from web import Tareas, tareas
+
+
+def test_crear_y_listar():
+    tareas.clear()
+    r = pedir(Tareas, "POST", "/api/tareas", {"titulo": "Peña"})
+    assert (r.status, r.status_code, r.json()["titulo"]) == (201, 201, "Peña")
+    assert pedir(Tareas, ruta="/api/tareas").json() == [{"titulo": "Peña"}]
+    assert "Falta el título" in pedir(Tareas, "POST", "/api/tareas", {}).text
+
+
+def test_el_error_del_programa_se_ve():
+    with pytest.raises(KeyError):
+        pedir(Tareas, "DELETE", "/")
+'''
+
+
+async def test_una_web_se_prueba_sin_red(ready):
+    """Sin red un servidor no arranca: el Programador se perdía inventando conexiones falsas para probar el suyo."""
+    ctx = context(ready, run_id=run_row(ready))
+    written = await ready.executor.execute(call("files_write", path="web.py", content=SERVER), ctx)
+    assert "from probar_web import pedir" in written.text and "ATENCIÓN" not in written.text
+    started = await ready.executor.execute(call("script_run", path="web.py", timeout_s=20), ctx)
+    assert "un servidor no puede arrancar" in started.text and "probar_web" in started.text
+    said = (await ready.executor.execute(call("files_write", path="test_web.py", content=SERVER_TESTS), ctx)).text
+    assert "ATENCIÓN" not in said and "probar_web" not in said, "ya la usa: no hace falta decírselo"
+    tests = await ready.executor.execute(call("tests_run"), ctx)
+    assert tests.text.startswith("TODAS LAS PRUEBAS PASAN"), tests.text
+
+
 async def test_si_tu_proyecto_ya_usa_esa_biblioteca_se_respeta(ready):
     ctx = context(ready, run_id=run_row(ready))
     (ctx.workspace.root / "requirements.txt").write_text("Flask>=3\n")

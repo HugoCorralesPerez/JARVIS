@@ -33,6 +33,11 @@ MAX_MEMORY = 2 * 1024**3
 MAX_PROCESSES = 48
 SPARE_PROCESSES = 150  # tope que impone el propio sistema mientras el vigilante reacciona
 
+KIT_FOLDER = Path(__file__).parent / "kit"  # módulos propios que pueden importar los programas aislados
+WEB_TEST = (
+    "Aquí no hay red y un servidor no puede arrancar. Pruébalo sin arrancarlo: «from probar_web import pedir», "
+    '«r = pedir(TuManejador, "POST", "/api/tareas", {"titulo": "x"})» y mira r.status y r.json()'
+)
 KIT = "la biblioteca estándar (para una web, http.server y sqlite3), numpy, pandas, matplotlib, openpyxl y pytest"
 
 _COREUTILS = ("ls", "cat", "head", "tail", "wc", "grep", "find", "sort", "uniq", "diff", "cut", "stat", "du")
@@ -112,7 +117,7 @@ class Sandbox:
         folder = next((self.python.parent.parent / "lib").glob("python*/site-packages"), None)
         if folder is None:
             return []
-        there = {p.name.split(".")[0] for p in folder.iterdir()} | sys.stdlib_module_names
+        there = {p.name.split(".")[0] for p in (*folder.iterdir(), *KIT_FOLDER.iterdir())} | sys.stdlib_module_names
         return sorted({m.split(".")[0] for m in modules} - there)
 
     def status(self) -> dict[str, object]:
@@ -170,6 +175,7 @@ class Sandbox:
             rule(execute, path)
         # El enlace simbólico del entorno también debe poder recorrerse tal cual.
         rule(read, self._config.runtime_dir / "python")
+        rule(read, KIT_FOLDER)
         rule(execute, self._config.runtime_dir / "python")
         for name in _COREUTILS:
             for folder in ("/bin", "/usr/bin"):
@@ -201,6 +207,7 @@ class Sandbox:
             "PYTHONUNBUFFERED": "1",
             "PYTHONNOUSERSITE": "1",
             "PYTHONUTF8": "1",
+            "PYTHONPATH": str(KIT_FOLDER),
             "MPLBACKEND": "Agg",
             "MPLCONFIGDIR": str(scratch / "mpl"),
             "GIT_CONFIG_GLOBAL": "/dev/null",

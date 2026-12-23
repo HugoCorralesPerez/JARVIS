@@ -168,7 +168,8 @@ def verify(
     def check(name: str, ok: bool, detail: str = "") -> None:
         checks.append({"name": name, "ok": ok, "detail": detail})
 
-    for name in expected_files(deliverable):
+    expected = expected_files(deliverable)
+    for name in expected:
         path = _locate(root, files, name)
         check(
             f"Existe {name}",
@@ -178,7 +179,7 @@ def verify(
     produced = {Path(a["path"]).name for a in artifacts}
     present = {f.name for f in files}
     claimed = {Path(n).name for n in FILE.findall(output) if re.search(rf"(?i){CLAIM}[^.]{{0,80}}{re.escape(n)}", output)}
-    for name in sorted(claimed - present - produced):
+    for name in sorted(claimed - present - produced - {Path(n).name for n in expected}):  # si se esperaba, ya consta que falta
         check(f"Afirma haber creado {name}", False, "ese archivo no existe")
     for artifact in artifacts:
         path = next((f for f in files if f.name == Path(artifact["path"]).name), None)

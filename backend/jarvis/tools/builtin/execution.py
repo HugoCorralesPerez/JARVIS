@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from ...core.errors import Invalid
 from ...core.util import clip
 from ..registry import Tool, ToolContext, ToolResult
-from ..sandbox import KIT, SandboxResult
+from ..sandbox import KIT, WEB_TEST, SandboxResult
 from ..workspace import service_folder, write_file
 
 
@@ -71,8 +71,15 @@ def _absent(ctx: ToolContext, result: SandboxResult) -> str:
     return ""
 
 
+def _needs_network(result: SandboxResult) -> str:
+    """Un servidor o una petición no pueden funcionar aquí: que no lo tome por un fallo de su código."""
+    said = result.stdout + result.stderr
+    asked = "BaseRequestHandler.__init__()" in said or ("Operation not permitted" in said and re.search(r"socket|urlopen|http", said))
+    return f"\n\n{WEB_TEST}." if asked else ""
+
+
 def _outcome(ctx: ToolContext, result: SandboxResult, created: list[dict[str, Any]], heading: str = "") -> ToolResult:
-    text = (heading + "\n" if heading else "") + result.report() + ("" if result.ok else _absent(ctx, result))
+    text = (heading + "\n" if heading else "") + result.report() + ("" if result.ok else _absent(ctx, result) or _needs_network(result))
     if created:
         text += "\nArchivos creados o modificados: " + ", ".join(Path(a["path"]).name for a in created[:20])
     return ToolResult(

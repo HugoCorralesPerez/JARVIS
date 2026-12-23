@@ -16,16 +16,16 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | Grupo | Archivo | Escenarios |
 |---|---|---|
 | Permisos | `test_permissions.py` | Los niveles 2 y 4 no se pueden automatizar; el permiso vale solo para la acción exacta mostrada; caduca; se niega con motivo; un agente no pasa de su techo |
-| Aislamiento | `test_sandbox.py` | Un programa no puede leer tu carpeta personal, salir a la red, escribir fuera, lanzar otros programas ni agotar la memoria |
+| Aislamiento | `test_sandbox.py` | Un programa no puede leer tu carpeta personal, salir a la red, escribir fuera, lanzar otros programas ni agotar la memoria. Avisa de bibliotecas que no están y de páginas con el JavaScript roto |
 | Memoria | `test_memory.py` | Qué se guarda y qué no, secretos, contradicciones, versiones, caducidad, olvido real, modo privado |
 | Conocimiento | `test_knowledge.py` | Todos los formatos, búsqueda, citas, carpetas, bandeja de entrada, archivos dañados y manipulados |
-| Misiones | `test_missions.py` | Dependencias, correcciones del auditor, cambio de agente, límites, pausa, cancelación y **continuar tras un apagón** |
+| Misiones | `test_missions.py` | Dependencias, correcciones del auditor, cambio de agente, entregas que faltan o no arrancan, límites, pausa, cancelación y **continuar tras un apagón** |
 | Chat | `test_chat.py` | Herramientas, contexto, resumen de conversaciones largas, errores del modelo |
 | Automatizaciones | `test_automations.py` | Horarios, sucesos, condiciones, reintentos, bucles, permisos previos, continuar tras un fallo |
 | Recordatorios | `test_reminders.py` | Más de doscientas formas de decir cuándo, lo que falta por decir, repeticiones con final, cambios de hora, avisos atrasados y un modelo que copia mal la fecha |
 | Proyectos | `test_projects.py` | Dependencias circulares, camino crítico, retrasos, informes |
 | Herramientas | `test_tools.py` | Cada una, con datos reales y con entradas hostiles |
-| Modelos | `test_llm.py` | Reintentos, formatos no válidos, descargas que se cortan y continúan, límite de gasto externo |
+| Modelos | `test_llm.py` | Reintentos, formatos no válidos, respuestas que no caben y se continúan, descargas que se cortan, límite de gasto externo |
 | Voz | `test_voice.py` | Consentimiento, audios dañados, lectura |
 | API | `test_api.py` | Sesión, peticiones de otras webs, errores, persistencia al reiniciar |
 | Comando | `test_launcher.py` | Arrancar, parar con una pestaña abierta, copiar y recuperar |

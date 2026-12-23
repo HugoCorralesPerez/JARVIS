@@ -42,6 +42,12 @@ De fábrica, internet está apagado. Si pides investigar algo que tampoco está 
 
 En Activity → Misiones ves cada paso, lo que se han dicho los agentes, las decisiones con su motivo, los archivos y el consumo.
 
+### Con qué cuenta el código que escriben
+
+Python 3.13 con numpy, pandas, matplotlib, openpyxl y pytest, y Node sin paquetes. Sin internet y sin instalar nada sobre la marcha: si el Programador usa otra biblioteca, el programa se lo dice en cuanto escribe el archivo. Para añadir una, apúntala en `scripts/sandbox-requirements.txt` y ejecuta `./jarvis setup`.
+
+Por eso los prototipos salen con lo que trae Python (`http.server` y `sqlite3`) o como una página suelta. Un servidor no puede arrancar ahí dentro, así que las pruebas le entregan las peticiones directamente con `probar_web`. Para verlo funcionar en tu navegador, ejecútalo tú desde la Terminal. También se comprueba que el JavaScript de cada página se pueda leer.
+
 ### Estados
 
 `en cola` → `planificando` → `espera tu visto bueno` → `en marcha` ⇄ `espera tu autorización` → `terminada`, `fallida` o `cancelada`. En cualquier momento, `en pausa`.
