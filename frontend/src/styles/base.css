@@ -193,6 +193,7 @@ kbd,
 }
 .stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* sin esto, Safari ensancha la columna hasta su contenido */
   gap: 14px;
   min-width: 0;
   align-content: start;

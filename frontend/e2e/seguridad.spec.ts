@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from './jarvis'
 
-test.use({ scenario: 'seguridad', quiet: [/CORS|ERR_FAILED|403|421|WebSocket|frame|Content Security Policy|Refused/i] })
+test.use({ scenario: 'seguridad', quiet: [/CORS|ERR_FAILED|403|421|WebSocket|frame|Content Security Policy|Refused|access control checks/i] })
 
 test('otra página web abierta en el mismo navegador no puede leer ni mandar nada', async ({ page, jarvis }) => {
   await page.goto('/')

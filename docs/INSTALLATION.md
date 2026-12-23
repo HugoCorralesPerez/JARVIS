@@ -9,7 +9,7 @@
 | Disco | 15 GB libres |
 | Programas | Herramientas de Apple (`xcode-select --install`) y [Node.js](https://nodejs.org) 22 o posterior para construir la interfaz |
 | Para la voz | `brew install ffmpeg` |
-| Para las pruebas de interfaz | Google Chrome |
+| Navegador | Safari o Google Chrome. Las pruebas de interfaz usan Chrome |
 
 Todo lo demás se instala **dentro de la carpeta del proyecto**: Python, librerías, el motor de modelos y los modelos. No hace falta contraseña de administrador.
 

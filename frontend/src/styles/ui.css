@@ -82,9 +82,6 @@
     padding: 0 24px;
     font-size: 16px;
   }
-  &.wide {
-    width: 100%;
-  }
 }
 .icon-btn {
   width: 40px;
@@ -1035,10 +1032,6 @@ pre.raw {
   & .hit {
     fill: transparent;
     outline: none;
-  }
-  & .hit:hover ~ .cross,
-  & .cross {
-    stroke: rgb(245 242 255 / 0.4);
   }
 }
 .legend {

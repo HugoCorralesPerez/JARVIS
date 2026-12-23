@@ -14,7 +14,7 @@ Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se h
 | 3 · Herramientas | 34 herramientas, cinco niveles de permiso, código aislado sin red | — |
 | 4 · Automatizaciones | Recordatorios desde el chat, horarios, sucesos, condiciones, reintentos, constructor visual | Solo se ejecutan con JARVIS abierto; un aviso atrasado llega al abrirlo |
 | 5 · Proyectos | Kanban, lista, calendario, cronograma, panel, y de una frase a un plan | Los plazos no pasan al Calendario del Mac |
-| 6 · Interfaz | Ocho secciones, probadas en Google Chrome | No se ha probado en Safari ni en Firefox |
+| 6 · Interfaz | Ocho secciones, con las mismas pruebas en Google Chrome y en el motor de Safari | No se ha probado en Firefox |
 | 7 · Modelos | Ollama dentro del proyecto, modelo por agente, límites y métricas | El modelo de 9B no mejora al de 4B en este Mac: queda instalado como opción. El conector de modelos externos está apagado y solo se ha probado con un servidor simulado |
 | 8 · Voz | Dictado con Whisper y lectura con las voces de macOS, siempre a petición | Sin escucha permanente, a propósito |
 | 9 · Autonomía | Planificar, ejecutar, auditar, corregir, pausar, reanudar y cancelar, con límites y sin saltarse permisos | — |

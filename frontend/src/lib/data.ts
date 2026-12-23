@@ -2,8 +2,11 @@ import { QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { api, isGone } from './api'
 import type { Agent, Overview, Settings } from './types'
 
+/** La clave de cada consulta es su ruta, así que cualquiera sabe pedirse sola, también desde fuera de un componente. */
 export const client = new QueryClient({
-  defaultOptions: { queries: { staleTime: 15_000, retry: 1, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: { queryFn: ({ queryKey: [path] }) => api.get(String(path)), staleTime: 15_000, retry: 1, refetchOnWindowFocus: false },
+  },
 })
 
 interface Options {
@@ -16,7 +19,6 @@ interface Options {
 export function useApi<T>(path: string | null, { keep = false, every = false }: Options = {}) {
   return useQuery<T>({
     queryKey: [path],
-    queryFn: () => api.get<T>(path!),
     enabled: path !== null,
     placeholderData: keep ? keepPreviousData : undefined,
     refetchInterval: every,

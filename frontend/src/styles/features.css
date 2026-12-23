@@ -1697,16 +1697,6 @@ input[type='range'] {
     pointer-events: none;
   }
 }
-.hit {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-  padding: 16px 20px;
-  text-align: left;
-  & b {
-    max-width: 45%;
-  }
-}
 mark {
   background: rgb(0 240 255 / 0.2);
   color: var(--ink);

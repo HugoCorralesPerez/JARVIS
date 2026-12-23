@@ -4,6 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WEB="$ROOT/.runtime/web"
+export PLAYWRIGHT_BROWSERS_PATH="$ROOT/.runtime/browsers"
 export npm_config_cache="$ROOT/.runtime/cache/npm" npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
 
 mkdir -p "$WEB"
@@ -27,5 +28,6 @@ case "${1:-build}" in
              # Se prueba lo que se sirve: si el código es más nuevo que lo construido, se construye antes.
              [ -n "$(find "$ROOT/frontend/src" "$ROOT/frontend/index.html" -newer "$ROOT/frontend/dist/index.html" -print -quit 2>/dev/null || echo falta)" ] && "$ROOT/scripts/ui.sh" build
              JARVIS_ROOT="$ROOT" ./node_modules/.bin/playwright test "$@" ;;
-  *)         echo "Uso: scripts/ui.sh build | typecheck | test | e2e" >&2; exit 2 ;;
+  safari)    ./node_modules/.bin/playwright install webkit ;;  # motor de Safari para las pruebas: unos 100 MB, dentro de .runtime
+  *)         echo "Uso: scripts/ui.sh build | typecheck | test | e2e | safari" >&2; exit 2 ;;
 esac

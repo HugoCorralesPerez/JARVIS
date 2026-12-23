@@ -30,7 +30,7 @@ Tarda unos 12 segundos: los grupos corren en paralelo y cada prueba monta su pro
 | API | `test_api.py` | Sesión, peticiones de otras webs, errores, persistencia al reiniciar |
 | Comando | `test_launcher.py` | Arrancar, parar con una pestaña abierta, copiar y recuperar |
 | Documentación | `test_docs.py` | La referencia coincide con el código y los enlaces existen |
-| Interfaz, piezas | `frontend/src/tests/` | Fechas, horarios, flujos, gráficos, textos |
+| Interfaz, piezas | `frontend/src/tests/` | Fechas, horarios, flujos, gráficos, textos, conexión en directo |
 | Interfaz, completa | `frontend/e2e/` | Un navegador de verdad hace lo que harías tú: conversar, autorizar, crear un proyecto, construir un flujo, matar el servidor a mitad de una misión… |
 | Modelos reales | `test_real.py` | Buscar por significado, detectar contradicciones, citar, crear un recordatorio en su fecha, preguntar la hora si falta, ignorar órdenes ocultas y completar una misión cuyas cifras comprueba la propia prueba |
 
@@ -47,6 +47,16 @@ backend/.venv/bin/python tests/demo.py --port 8431
 Usa datos temporales de ejemplo, que se borran al cerrarlo. Con `--vacio` empieza sin nada y con `--sin-modelos` simula una instalación a medias.
 
 **Cualquier error en la consola del navegador hace fallar la prueba**, aunque la pantalla parezca correcta.
+
+**También con el motor de Safari.** No viene con el Mac en una versión que se pueda automatizar, así que la primera orden baja una de pruebas (unos 100 MB, gratis) a `.runtime/browsers/`:
+
+```bash
+scripts/ui.sh safari
+```
+
+```bash
+JARVIS_BROWSER=webkit scripts/ui.sh e2e
+```
 
 ## Comparar modelos
 
