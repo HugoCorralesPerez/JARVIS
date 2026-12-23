@@ -125,7 +125,7 @@ Después borra la carpeta. No queda nada en otro sitio.
 | «El puerto 8420 lo usa otro programa» | Cambia `JARVIS_PORT` en `.env` |
 | Todo va lento o el Mac se atasca | Settings → Modelos: usa el modelo pequeño también para los agentes que tengan el grande, o baja el contexto |
 | Dejé un trabajo en marcha y al volver estaba a medias | El Mac se durmió: tenía la tapa cerrada, o poca batería y sin enchufar. Sigue al despertar; si la ves en pausa, pulsa Reanudar |
-| Escribe mucho más despacio que otros días | Mira la batería. Cuando está casi agotada, macOS frena el chip y el modelo va a un tercio de su velocidad. Enchufa el Mac |
+| Escribe mucho más despacio que otros días | Mira la batería. Cuando está casi agotada, macOS frena el chip y el modelo va a un tercio de su velocidad. Enchúfalo a su cargador: con uno de móvil (20 W) sigue lento hasta que la batería se recupera |
 | La primera respuesta tarda más | El modelo se está cargando. Se queda en memoria 10 minutos (configurable) |
 | «La sesión no es válida» | Recarga la página |
 | «La carpeta se ha movido desde que se instaló» | `./jarvis setup` ([más arriba](#mover-la-carpeta)) |
