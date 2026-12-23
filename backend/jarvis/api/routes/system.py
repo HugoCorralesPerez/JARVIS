@@ -88,7 +88,8 @@ async def doctor(s: S) -> list[dict[str, Any]]:
     provider = s.models.providers["ollama"]
     state, voice, sandbox = await asyncio.gather(provider.health(), s.voice.status(), asyncio.to_thread(s.sandbox.status))
     installed = {m.name for m in await provider.models()}
-    needed = {s.models.profile(f"agent:{a['id']}").model for a in s.agents.list() if a["enabled"]} | {s.settings.models.default.model}
+    needed = {s.models.profile(f"agent:{a['id']}", s.runner.profile_of(a)).model for a in s.agents.list() if a["enabled"]}
+    needed |= {s.models.profile(role).model for role in ("planner", "auditor", "memory")} | {s.settings.models.default.model}
     missing = sorted(needed - installed)
     disk = shutil.disk_usage(s.config.data_dir)
     embedding = s.models.embedding_model

@@ -54,7 +54,7 @@ class Models(Section):
     roles: dict[str, PartialProfile] = Field(
         default_factory=lambda: {
             "planner": PartialProfile(temperature=0.2, max_tokens=3000),
-            "auditor": PartialProfile(temperature=0.1, max_tokens=1200),
+            "auditor": PartialProfile(temperature=0.1, max_tokens=1800),
             "memory": PartialProfile(temperature=0.0, max_tokens=900),
         }
     )

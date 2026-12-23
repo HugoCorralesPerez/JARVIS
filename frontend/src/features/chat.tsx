@@ -512,7 +512,7 @@ function ThreadHead({ c, onList }: { c: ConversationDetail; onList: () => void }
               danger
               onClick={async () => {
                 close()
-                if (!(await confirm({ title: '¿Eliminar esta conversación?', body: 'Se borran todos sus mensajes. Los recuerdos que ya se guardaron siguen en Memoria.', action: 'Eliminar', danger: true }))) return
+                if (!(await confirm({ title: '¿Eliminar esta conversación?', body: 'Se borran todos sus mensajes. Los recuerdos que ya se guardaron y los archivos que se crearon se conservan.', action: 'Eliminar', danger: true }))) return
                 if (await attempt(api.delete(`/conversations/${c.id}`), 'Conversación eliminada')) navigate('/chat')
               }}
             >

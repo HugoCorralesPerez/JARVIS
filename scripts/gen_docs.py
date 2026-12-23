@@ -132,6 +132,7 @@ WHAT = {
     "GET /api/memories/{memory_id}": "Recuerdo con su origen, historial y versiones anteriores.",
     "PATCH /api/memories/{memory_id}": "Lo corrige.",
     "DELETE /api/memories/{memory_id}": "Lo borra para siempre.",
+    "POST /api/memories/{memory_id}/restore": "Vuelve a dar por cierto un recuerdo sustituido o caducado",
     "POST /api/memories/{memory_id}/confirm": "Da por bueno un recuerdo propuesto o por revisar.",
     "POST /api/memories/{memory_id}/resolve": "Resuelve una contradicción: quedarse con el nuevo, el antiguo o ambos.",
     # Ajustes y modelos

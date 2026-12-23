@@ -1,0 +1,34 @@
+# Cambios
+
+## 0.1.0 · 23 de diciembre de 2026
+
+Primera versión completa.
+
+**Núcleo.** Base de datos única con migraciones y copias automáticas. Puerta de modelos con selección por agente, reintentos, límites y métricas. 31 herramientas con cinco niveles de permiso y ejecución aislada.
+
+**Cerebro.** Conversaciones con herramientas, adjuntos, citas y modo privado. Memoria con reglas de relevancia, contradicciones, versiones y olvido real. Conocimiento con búsqueda por palabras y por significado en más de diez formatos.
+
+**Equipo.** Siete agentes y misiones con planificación, dependencias, comprobaciones, auditoría, correcciones, pausa y continuación tras un apagón.
+
+**Organización.** Proyectos con cinco vistas y calendario calculado. Automatizaciones con 14 bloques, constructor visual y biblioteca.
+
+**Voz.** Dictado y lectura en local, siempre a petición.
+
+**Interfaz.** Ocho secciones, búsqueda global, avisos, atajos de teclado y versión para pantallas pequeñas.
+
+### Corregido durante las pruebas con modelos reales
+
+- Un cambio de costumbre («por la mañana» → «por la tarde») se tomaba por una repetición y se perdía. Ahora solo se funden dos recuerdos si dicen lo mismo palabra por palabra o si el modelo lo confirma.
+- Algunas contradicciones no se detectaban porque el parecido entre ambas frases era bajo. El umbral se ha recalibrado con textos en español.
+- Los fragmentos de documento eran demasiado largos y diluían la respuesta. Han pasado de 1.400 a 800 caracteres.
+- El tiempo restante de una descarga usaba la media desde el principio y engañaba al cambiar la conexión. Ahora usa el último minuto.
+- El plan podía prometer un archivo distinto del pedido. Ahora tiene que entregar los que nombras, y si falta alguno el resumen lo dice.
+- El Auditor llegó a aprobar un trabajo con una nota de 5 sobre 100. Ya no pone nota: repasa punto por punto y no puede contradecirse.
+- Al guardar un recuerdo, el modelo añadía detalles que nadie había dicho. Esos recuerdos quedan como propuesta.
+- Un recuerdo dado por viejo se puede recuperar.
+
+### Seguridad reforzada
+
+- El código aislado no ve qué otros programas tienes abiertos ni deja procesos en marcha al terminar.
+- El lector de documentos solo puede abrir el documento que está leyendo.
+- Ninguna herramienta sigue enlaces que apunten fuera de su espacio de trabajo.

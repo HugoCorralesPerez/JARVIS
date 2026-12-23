@@ -139,7 +139,7 @@ def main() -> None:
             print(f"listo http://127.0.0.1:{options.port}", flush=True)
             while server.wait() is not None and crashed:
                 crashed = False
-                time.sleep(1.5)
+                time.sleep(4)  # la interfaz concede un reintento antes de avisar: tiene que dar tiempo a verlo
                 server = start()
                 wait(f"http://127.0.0.1:{options.port}/api/health")
                 print("listo otra vez", flush=True)

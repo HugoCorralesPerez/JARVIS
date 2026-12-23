@@ -1,0 +1,54 @@
+# Estado del proyecto
+
+Actualizado el 23 de diciembre de 2026. Aquí solo figura como hecho lo que se ha probado.
+
+**Fase actual:** entrega de la versión 0.1.0. El producto funciona; quedan los remates de «Próximos pasos».
+
+## Qué funciona, por fases
+
+| Fase | Funciona y está probado | Falta o limita |
+|---|---|---|
+| 0 · Arquitectura | Investigación y diseño justificados en [ARCHITECTURE.md](docs/ARCHITECTURE.md) | — |
+| 1 · Cerebro | Chat con herramientas y citas, memoria con contradicciones y olvido real, búsqueda en documentos por palabras y significado | Los PDF escaneados y las imágenes no se leen |
+| 2 · Agentes | Siete agentes, dependencias, auditoría punto por punto, correcciones y continuación tras un corte. Una misión real completa: 53 segundos, informe con las cifras exactas | Con un modelo de 4B conviene pedir cosas concretas; el texto puede llevar alguna errata |
+| 3 · Herramientas | 31 herramientas, cinco niveles de permiso, código aislado sin red | — |
+| 4 · Automatizaciones | Horarios, sucesos, condiciones, reintentos, constructor visual | Solo se ejecutan con JARVIS abierto. No hay recordatorios de una sola vez |
+| 5 · Proyectos | Kanban, lista, calendario, cronograma, panel, y de una frase a un plan | Los plazos no pasan al Calendario del Mac |
+| 6 · Interfaz | Ocho secciones, probadas en Google Chrome | No se ha probado en Safari ni en Firefox |
+| 7 · Modelos | Ollama dentro del proyecto, modelo por agente, límites y métricas | El modelo de 9B no mejora al de 4B en este Mac: queda instalado como opción. El conector de modelos externos está apagado y solo se ha probado con un servidor simulado |
+| 8 · Voz | Dictado con Whisper y lectura con las voces de macOS, siempre a petición | Sin escucha permanente, a propósito |
+| 9 · Autonomía | Planificar, ejecutar, auditar, corregir, pausar, reanudar y cancelar, con límites y sin saltarse permisos | — |
+| 10 · Pruebas | Ver [TESTING.md](docs/TESTING.md) | Los modelos reales no responden siempre igual: sus pruebas pueden fallar alguna vez |
+| 11 · Documentación | Los once documentos pedidos, más la referencia de herramientas | — |
+
+## Limitaciones conocidas
+
+- **Internet está apagado de fábrica.** Encendido, cada consulta pide permiso. Las fuentes web se han probado con respuestas simuladas, no contra los sitios reales.
+- **«Recuérdame mañana a las 9…»** no tiene herramienta propia: hay que crear una tarea con fecha o una automatización. No se ha comprobado qué contesta el modelo si se lo pides en el chat.
+- **Memoria del modelo de 4B:** al comparar dos recuerdos acierta 43 de 47 casos. Si da uno por viejo sin motivo, en Knowledge → Memoria está «Sigue siendo cierto».
+- **Los datos no van cifrados** en `data/` ni en las copias. Activa FileVault.
+- **JARVIS no arranca solo con el Mac:** habría que tocar archivos fuera del proyecto. Se explica en [INSTALLATION.md](docs/INSTALLATION.md).
+
+## Decisiones técnicas
+
+| Decisión | Motivo |
+|---|---|
+| Una sola base de datos SQLite | Conversaciones, memoria, vectores y registro en un archivo que se copia y se borra de una vez |
+| Orquestador propio, sin LangGraph | Hacía falta continuar tras un apagón y esperar permisos durante horas |
+| Aislamiento de macOS, sin Docker | Docker reservaría memoria que necesitan los modelos |
+| Versiones GGUF de Qwen 3.5 | Las etiquetas por defecto de Ollama bajan variantes más pesadas |
+| El programa comprueba, el modelo opina | Archivos, cifras y permisos se verifican sin depender del modelo |
+
+## Próximos pasos
+
+1. Comprobar en el chat la respuesta a «recuérdame…» y, si promete algo que no hace, añadir un disparador de una sola vez.
+2. Repetir la comparación de modelos con varias vueltas, sobre todo en código, por si el de 9B compensa para el Programador ([resultados](docs/AGENTS.md#modelos)).
+3. Lo demás, en [ROADMAP.md](ROADMAP.md).
+
+## Para continuar en otra sesión
+
+```bash
+./jarvis test --interfaz
+```
+
+Si está en verde, se puede seguir desde «Próximos pasos». El historial local de Git guarda cada etapa; nada se ha subido a internet. Las reglas del proyecto siguen vigentes: todo en local, nada de pago, nada fuera de esta carpeta.

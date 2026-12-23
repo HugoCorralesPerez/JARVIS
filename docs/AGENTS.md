@@ -1,0 +1,95 @@
+# Agentes y misiones
+
+## El equipo
+
+Cada agente es un oficio: sus instrucciones, sus herramientas y su techo de permisos. No comparten nada de eso, así que el Estratega no puede ejecutar código aunque se lo pidan, y el Investigador no puede modificar tus archivos.
+
+| Agente | Qué hace | Techo | Entrega |
+|---|---|---|---|
+| **JARVIS** | Habla contigo, decide quién hace cada cosa, supervisa y presenta | 2 | Respuestas y resultados de misiones |
+| **Investigador** | Busca en tus documentos y, si lo autorizas, en la web. Contrasta fuentes | 4 | Hallazgos con citas y contradicciones |
+| **Programador** | Escribe código y pruebas, las ejecuta y corrige | 3 | Código que pasa sus pruebas |
+| **Analista** | Consulta CSV, Excel y bases de datos con SQL, dibuja gráficos | 3 | Cifras que salen de una consulta |
+| **Estratega** | Planes con prioridades, dependencias y riesgos | 1 | Un plan o un proyecto |
+| **Gestor** | Tareas, fechas y retrasos con los datos reales | 1 | Estado, problemas y acciones |
+| **Auditor** | Revisa el trabajo de los demás | 3 | Veredicto, problemas y correcciones |
+
+Las herramientas exactas de cada uno están en [TOOLS.md](TOOLS.md) y en Agents, donde puedes cambiar instrucciones, herramientas, permisos y modelo. «Restaurar» devuelve los originales.
+
+**Crear uno propio:** Agents → Crear agente. Necesita un oficio, unas instrucciones y las herramientas justas. Aparece en el planificador al instante.
+
+## Tres formas de trabajar
+
+| | Cuándo | Quién coordina |
+|---|---|---|
+| **Chat** | Preguntas y encargos cortos | JARVIS responde, usa herramientas o delega en un especialista y espera |
+| **Encargo** | Un trabajo para un agente concreto | Tú. Desde Agents o desde una tarea de un proyecto |
+| **Misión** | Un objetivo de varios pasos | JARVIS. Desde Home, el chat o una automatización |
+
+## Cómo funciona una misión
+
+1. **Entender y planificar.** JARVIS recibe el objetivo, lo que sabe de ti y qué archivos hay. Devuelve entre una y seis tareas, cada una con agente, instrucciones completas, resultado comprobable y dependencias. El formato está forzado: no puede inventar un agente ni crear dependencias circulares.
+2. **Tu visto bueno.** Ves el plan antes de empezar. Puedes aprobarlo, editarlo, o rechazarlo con un comentario para que lo rehaga. Se desactiva en Settings → Autonomía.
+3. **Ejecutar.** Las tareas sin dependencias pendientes empiezan. Cada agente trabaja en un espacio común y recibe los resultados que necesita.
+4. **Comprobar.** El programa verifica hechos: que el archivo prometido existe, que el código es válido, que las pruebas pasan, que dice haber creado lo que de verdad creó. Un fallo aquí nunca se aprueba.
+5. **Auditar.** El Auditor compara el resultado con el encargo. Si pide correcciones, vuelven al agente con su trabajo delante.
+6. **Recuperar.** Agotados los intentos, el coordinador decide una sola vez: reintentar con otro encargo, cambiar de agente, seguir sin esa tarea o abandonarla. Lo que dependía de una tarea fallida no se intenta a ciegas.
+7. **Presentar.** JARVIS redacta el resultado usando solo lo que ha entregado el equipo, y el Auditor lo revisa entero. Si queda algo sin resolver, lo dice.
+
+En Activity → Misiones ves cada paso, lo que se han dicho los agentes, las decisiones con su motivo, los archivos y el consumo.
+
+### Estados
+
+`en cola` → `planificando` → `espera tu visto bueno` → `en marcha` ⇄ `espera tu autorización` → `terminada`, `fallida` o `cancelada`. En cualquier momento, `en pausa`.
+
+**Pausar** detiene el trabajo en un punto seguro y lo guarda en disco. **Reanudar** continúa desde ahí, también tras apagar el Mac. Una misión que se queda sin presupuesto o sin modelo queda en pausa, no se pierde.
+
+### Límites
+
+| Límite | De fábrica |
+|---|---|
+| Tiempo de cómputo (no cuenta la espera a que respondas) | 45 minutos |
+| Llamadas al modelo | 80 |
+| Usos de herramientas | 120 |
+| Tokens | 400.000 |
+| Intentos por tarea | 2 |
+| Tareas a la vez | 1 |
+| Pasos de un agente en una tarea | Entre 12 y 24, según el agente |
+| Repetir la misma acción con los mismos datos | 2 veces; a la tercera se le avisa y se corta |
+
+Se cambian en Settings → Autonomía o para una misión concreta. Tareas a la vez está en 1 porque el Mac tiene una sola GPU: dos generaciones simultáneas van más lentas que en fila.
+
+### La autonomía no salta permisos
+
+Una misión usa las mismas herramientas y permisos que el chat. Si necesita ejecutar código, se detiene y te lo enseña. Puedes autorizarlo una vez o para toda la misión ([SECURITY.md](SECURITY.md)).
+
+## Modelos
+
+Todos los agentes usan **Qwen 3.5 de 4B**. El de 9B está instalado y puedes asignarlo a cualquiera en Settings → Modelos.
+
+Medido en este Mac (M5, 16 GB) el 23 de diciembre de 2026 con `scripts/bench_models.py`: 31 encargos reales de JARVIS, una vuelta por modelo y sin reintentos.
+
+| | 4B | 9B |
+|---|---|---|
+| Elegir herramienta | 9/9 | 8/9 |
+| Consultar datos | 2/3 | 2/3 |
+| Escribir código | 2/3 | 3/3 |
+| Planificar | 1/1 | 1/1 |
+| Auditar | 3/3 | 3/3 |
+| Memoria | 8/8 | 8/8 |
+| Responder con fuentes | 4/4 | 4/4 |
+| **Total** | **29/31** | **29/31** |
+| Escribe | 40 tokens/s | 14 tokens/s |
+| Empieza a responder | 1,4 s | 2,6 s |
+| Memoria que ocupa | 3,6 GB | 5,3 GB |
+
+Aciertan lo mismo y el 9B tarda unas tres veces más, así que no compensa como modelo general.
+
+**En qué fallaron.** El 4B perdió un importe al leer cifras como `1.234,50`. El 9B dijo que no encontraba una garantía sin haberla buscado. Ninguno calculó un porcentaje en su primera consulta.
+
+**Qué no demuestra esta tabla**
+
+- Con una vuelta, un caso de diferencia puede ser azar. Que el 9B programe mejor es un indicio, no una conclusión.
+- Los casos de código del 4B se midieron aparte, después de corregir la prueba, que no admitía mirar antes la carpeta.
+- Al terminar con el 9B, el Mac usaba 4,5 GB de memoria de intercambio. Con más memoria libre podría ir más rápido.
+- No se ha probado a tener los dos cargados a la vez.
