@@ -122,7 +122,7 @@ async def plan(b: Bench) -> tuple[bool, str]:
                 f"OBJETIVO\n{goal}\n\nDOCUMENTOS EN LA BASE DE CONOCIMIENTO\ncontrato-alquiler\n\nARCHIVOS EN EL ESPACIO DE TRABAJO\nventas.csv",
             ),
         ],
-        plan_shape({a["id"]: a["tools"] for a in agents}, requested_files(goal)),
+        plan_shape({a["id"]: a["tools"] for a in agents}, requested_files(goal), goal),
     )
     used = {t.agent for t in result.tasks}
     ends = [i for i, t in enumerate(result.tasks, 1) if "informe.md" in t.deliverable]

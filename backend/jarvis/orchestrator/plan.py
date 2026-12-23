@@ -52,8 +52,19 @@ class MissionPlan(BaseModel):
         for number, task in enumerate(self.tasks, 1):
             if wrong := [d for d in task.depends_on if not 1 <= d < number]:
                 raise ValueError(f"La tarea {number} solo puede depender de tareas anteriores, no de {wrong}")
+        self.summary = COUNTED.sub(lambda said: f"{len(self.tasks)} {said[1]}" if len(self.tasks) > 1 else "una sola tarea", self.summary)
         return self
 
+
+# Medir un programa solo tiene sentido si el objetivo habla de datos o de rendimiento. Si no, los agentes acaban inventando las cifras.
+ABOUT_DATA = re.compile(
+    r"(?i)\bdatos|\banal[ií]|estad[ií]stic|m[eé]tric|\bmid[ae]|\bmedi[rc]|rendimiento|gr[aá]fic|benchmark|csv|excel|cifras"
+)
+MEASURING = re.compile(
+    r"(?i)rendimiento|tiempos? de (?:respuesta|ejecuci|carga)|uso de (?:la )?(?:memoria|cpu|recursos)|m[eé]tric|estad[ií]stic|benchmark"
+)
+DATA = re.compile(r"\.(?:csv|tsv|xlsx|json|db|sqlite)\b")
+COUNTED = re.compile(r"(?i)\b(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho)\s+(tareas?|pasos|fases|etapas)\b")
 
 MAKERS = {
     ".md": ("document_create", "files_write", "code_run"),
@@ -71,11 +82,12 @@ def writes(name: str, tools: Iterable[str]) -> str:
     return next((t for t in MAKERS.get(Path(name).suffix, ("files_write", "code_run")) if t in own), "")
 
 
-def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = ()) -> type[MissionPlan]:
+def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = (), goal: str = "") -> type[MissionPlan]:
     """El mismo plan, pero solo admite agentes que existen y pueden hacerlo, y tiene que entregar los archivos que se pidieron por su nombre.
 
-    `agents`: cada agente con las herramientas que puede usar ahora mismo.
+    `agents`: cada agente con las herramientas que puede usar ahora mismo. `goal`: el objetivo, para no añadirle mediciones que nadie pidió.
     """
+    told: list[int] = []
     choice = Literal[tuple(agents)]  # type: ignore[valid-type]
     task = create_model("MissionTask", __base__=MissionTask, agent=(choice, Field(description="Identificador del agente que la hace")))  # type: ignore[arg-type]
 
@@ -90,6 +102,16 @@ def plan_shape(agents: Mapping[str, Iterable[str]], files: Sequence[str] = ()) -
                     able = [a for a, tools in agents.items() if writes(name, tools)]
                     if able and t.agent not in able:
                         raise ValueError(f"«{t.agent}» no puede crear archivos: {name} se lo tienes que encargar a {' o '.join(able)}")
+            if goal and not told and not ABOUT_DATA.search(goal):
+                for number, t in enumerate(self.tasks, 1):
+                    before = [self.tasks[d - 1] for d in t.depends_on]
+                    programs = [b for b in before if b.agent == "coder" and not DATA.search(b.deliverable)]
+                    if programs and t.agent != "coder" and MEASURING.search(f"{t.title} {t.instructions} {t.deliverable}"):
+                        told.append(number)  # se le dice una vez: si insiste, vale más ese plan que ninguno
+                        raise ValueError(
+                            f"La tarea {number} ({t.title}) pide medir el programa. Nadie lo ha pedido, no hay datos y habría que inventarlos: "
+                            "quien programa ya prueba lo que hace. Quita esas mediciones, y la tarea entera si solo consiste en eso"
+                        )
             return self
 
     return create_model("MissionPlan", __base__=Plan, tasks=(list[task], Field(min_length=1, max_length=8)))  # type: ignore[valid-type]

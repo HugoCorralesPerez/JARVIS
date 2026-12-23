@@ -520,7 +520,7 @@ class MissionService:
             request.append(f"EL USUARIO RECHAZÓ EL PLAN ANTERIOR Y PIDE\n{feedback}\n\nPLAN ANTERIOR\n{dumps(run['plan'])[:3000]}")
         messages = [Message("system", prompts.PLANNER.format(team=prompts.team(agents, offered))), Message("user", "\n\n".join(request))]
         try:
-            shape = plan_shape(offered, wanted)
+            shape = plan_shape(offered, wanted, run["goal"])
             plan = MissionPlan.model_validate(
                 (
                     await control.guard(

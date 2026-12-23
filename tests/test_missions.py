@@ -381,6 +381,25 @@ async def test_el_coordinador_cambia_de_agente_cuando_uno_se_atasca(jarvis, mode
     assert any(s["type"] == "decision" and "cambia de agente" in s["title"] for s in jarvis.missions.detail(run["id"])["steps"])
 
 
+def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
+    """En el ejemplo del encargo, el Analista tenía que medir el rendimiento de un prototipo: no había datos y se los inventaba."""
+    from jarvis.orchestrator.plan import plan_shape
+
+    team = {"coder": ["files_write"], "analyst": ["code_run", "document_create"], "strategist": ["document_create"]}
+    report = step("Informar", "analyst", 1, deliverable="informe.md")
+    draft = {**plan(step("Programar", "coder", deliverable="app.py"), step("Medir el rendimiento", "analyst", 1, deliverable="tiempos.csv"),
+                    {**report, "depends_on": [1, 2]}), "summary": "Se divide en 5 tareas."}
+    goal = "Desarrolla un prototipo, pruébalo y prepara un informe"
+    shape = plan_shape(team, goal=goal)
+    with pytest.raises(ValueError, match="La tarea 2 .* pide medir el programa"):
+        shape.model_validate(draft)
+    assert shape.model_validate(draft).summary == "Se divide en 3 tareas.", "si insiste, se acepta: vale más ese plan que ninguno"
+    assert plan_shape(team, goal=goal).model_validate({**draft, "tasks": [draft["tasks"][0], report]}), "el informe sí tiene sentido"
+    assert plan_shape(team, goal="Desarrolla un prototipo y mide su rendimiento").model_validate(draft)
+    draft["tasks"][0]["deliverable"] = "ventas.csv"
+    assert plan_shape(team, goal=goal).model_validate(draft), "si el programa entrega datos, se pueden analizar"
+
+
 async def test_plan_ilegible_no_bloquea_el_objetivo(jarvis, model):
     model.wants(PLAN_FIELD, "esto no es json")
     model.on("Eres el Programador", "El script está explicado paso a paso en esta respuesta.")
