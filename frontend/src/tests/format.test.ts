@@ -47,6 +47,18 @@ describe('fechas', () => {
     const now = Date.parse('2026-12-23T12:00:00Z')
     expect([ago('2026-12-23T11:59:40Z', now), ago('2026-12-23T11:45:00Z', now), ago('2026-12-23T09:00:00Z', now), ago('2026-12-23T12:00:10Z', now)]).toEqual(['ahora', 'hace 15 minutos', 'hace 3 horas', 'enseguida'])
   })
+  it.each([
+    ['2026-12-23T10:28:00', '2026-12-24T09:00:00', 'mañana'], // 22 horas y media
+    ['2026-12-23T10:28:00', '2026-12-23T23:00:00', 'dentro de 13 horas'],
+    ['2026-12-23T22:00:00', '2026-12-24T07:00:00', 'dentro de 9 horas'],
+    ['2026-12-23T23:00:00', '2026-12-25T00:30:00', 'pasado mañana'], // 25 horas y media
+    ['2026-12-23T10:28:00', '2026-12-22T20:00:00', 'ayer'],
+    ['2026-12-23T10:28:00', '2026-12-31T09:00:00', '31 dic'],
+  ])('a las %s, %s es «%s»', (now, when, said) => {
+    vi.useFakeTimers({ now: new Date(now) })
+    expect(ago(when)).toBe(said)
+    vi.useRealTimers()
+  })
 })
 
 it('lee los horarios habituales y deja los raros como están', () => {

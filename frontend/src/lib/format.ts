@@ -54,9 +54,10 @@ export function ago(value: string | null | undefined, now = Date.now()): string 
   const size = Math.abs(seconds)
   if (size < 45) return seconds > 0 ? 'enseguida' : 'ahora'
   if (size < 3600) return relative.format(Math.round(seconds / 60), 'minute')
-  if (size < 86_400) return relative.format(Math.round(seconds / 3600), 'hour')
-  if (size < 86_400 * 7) return relative.format(Math.round(seconds / 86_400), 'day')
-  return date(value)
+  // Pasado medio día manda el calendario: «mañana» se entiende mejor que «dentro de 23 horas», y 25 horas pueden ser pasado mañana.
+  const days = daysBetween(isoDay(new Date(now)), isoDay(toDate(value)))
+  if (size < 43_200 || !days) return relative.format(Math.round(seconds / 3600), 'hour')
+  return Math.abs(days) <= 6 ? relative.format(days, 'day') : date(value)
 }
 
 /** «hoy», «mañana», «en 3 días», «hace 2 días»: para vencimientos. */

@@ -109,7 +109,7 @@ test('un recordatorio pedido en el chat queda programado, y quitarlo pide permis
   await expect(page.getByRole('main')).toContainText('te avisaré mañana a las 9:00')
   await page.goto('/automation')
   const line = page.locator('.flow-line').filter({ hasText: 'Llamar al gestor' })
-  await expect(line).toContainText(/El .+, a las 9:00, mañana/)
+  await expect(line).toContainText(/El .+, a las 9:00, (mañana|dentro de \d+ horas)/) // de noche faltan menos de doce horas
   await expect(line.getByRole('switch')).toBeChecked()
   await ask('Quita el recordatorio del gestor')
   const permit = page.getByRole('article', { name: /^Permiso:/ })
