@@ -10,7 +10,7 @@ from jarvis.core import awake
 from jarvis.core.db import Database
 from jarvis.core.errors import Invalid
 from jarvis.core.redact import find_secrets, is_sensitive, redact, redact_data
-from jarvis.core.util import clip, new_id, now_iso, one_line, parse_iso, plain, slugify
+from jarvis.core.util import amount, clip, new_id, now_iso, one_line, parse_iso, plain, slugify
 
 
 def test_transaccion_se_deshace_entera_si_algo_falla(jarvis):
@@ -107,6 +107,16 @@ def test_el_registro_nombra_los_ajustes_como_la_interfaz(jarvis):
     jarvis.settings.update("autonomy", {"max_attempts": 3})
     last = jarvis.db.one("SELECT message, data FROM events WHERE type = 'settings.updated' ORDER BY id DESC LIMIT 1")
     assert last["message"] == "Ajustes cambiados: Autonomía" and "max_attempts" in last["data"], "qué cambió queda en el detalle"
+
+
+def test_el_registro_se_lee_sin_nombres_internos(jarvis):
+    from jarvis.projects.service import PARTS, ProjectIn
+
+    assert PARTS.keys() == ProjectIn.model_fields.keys()
+    project = jarvis.projects.create(ProjectIn(name="Mudanza"))
+    jarvis.projects.update(project["id"], {"due_date": "2030-01-01", "description": "Cajas"})
+    assert jarvis.db.value("SELECT message FROM events ORDER BY id DESC LIMIT 1") == "Proyecto «Mudanza»: cambios en la descripción, la fecha de fin"
+    assert [amount(n, "tarea") for n in (0, 1, 2)] == ["0 tareas", "1 tarea", "2 tareas"]
 
 
 def test_un_ajuste_corrupto_no_impide_arrancar(jarvis):

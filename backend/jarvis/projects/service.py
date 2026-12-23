@@ -12,7 +12,7 @@ from ..core.config import Config
 from ..core.db import Database, Row
 from ..core.errors import Conflict, Invalid, NotFound
 from ..core.events import EventBus
-from ..core.util import dumps, human_date, loads, local_now, new_id, now_iso, slugify, today
+from ..core.util import amount, dumps, human_date, loads, local_now, new_id, now_iso, slugify, today
 from ..llm.base import Message
 from ..llm.gateway import INTERACTIVE, ModelGateway
 from .schedule import plan as schedule_plan
@@ -47,6 +47,21 @@ def _date(value: str | None) -> str | None:
         return date.fromisoformat(value[:10]).isoformat()
     except ValueError:
         raise ValueError("Usa el formato AAAA-MM-DD") from None
+
+
+# Cómo se llama cada parte de un proyecto al contarte qué ha cambiado.
+PARTS = {
+    "name": "el nombre",
+    "description": "la descripción",
+    "objectives": "los objetivos",
+    "status": "el estado",
+    "priority": "la prioridad",
+    "start_date": "la fecha de inicio",
+    "due_date": "la fecha de fin",
+    "agents": "el equipo",
+    "documentation": "la documentación",
+    "results": "los resultados",
+}
 
 
 class ProjectIn(BaseModel):
@@ -214,7 +229,7 @@ class ProjectService:
         elif changed:
             self._bus.emit(
                 "project.updated",
-                f"Proyecto «{data.name}»: cambios en {', '.join(changed)}",
+                f"Proyecto «{data.name}»: cambios en {', '.join(PARTS[k] for k in changed)}",
                 actor=actor,
                 project_id=project_id,
                 data={"changed": changed},
@@ -552,7 +567,7 @@ class ProjectService:
                     self.create_task(project["id"], TaskIn(title=subtask[:200], parent_id=task["id"]), actor)
         self._bus.emit(
             "project.planned",
-            f"Plan aplicado: {len(ids)} tareas en «{plan.name}»",
+            f"Plan aplicado: {amount(len(ids), 'tarea')} en «{plan.name}»",
             actor=actor,
             project_id=project["id"],
             category="decision",

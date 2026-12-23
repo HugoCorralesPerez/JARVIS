@@ -24,7 +24,7 @@ from ..core.events import EventBus
 from ..core.redact import find_secrets, is_sensitive
 from ..core.search import STOPWORDS, fts_query, fuse
 from ..core.settings import SettingsStore
-from ..core.util import all_required, iso, now_iso, one_line, parse_iso, slugify, strip_accents, today, utcnow
+from ..core.util import all_required, amount, iso, now_iso, one_line, parse_iso, slugify, strip_accents, today, utcnow
 from ..core.vectors import VectorIndex
 from ..llm.base import Message
 from ..llm.gateway import BACKGROUND, ModelGateway
@@ -671,7 +671,7 @@ class MemoryService:
                 (kind, limit, limit),
             )
         if expired or stale:
-            self._bus.emit("memory.maintenance", f"Revisión de memoria: {len(expired)} caducados, {stale} por confirmar")
+            self._bus.emit("memory.maintenance", f"Revisión de memoria: {amount(len(expired), 'caducado')}, {stale} por confirmar")
         return {"expired": len(expired), "stale": stale}
 
     async def embed_missing(self) -> int:

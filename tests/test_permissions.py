@@ -48,6 +48,8 @@ async def test_modificar_lo_ajeno_exige_confirmacion_y_respeta_el_no(jarvis):
     jarvis.approvals.decide(ask["id"], False, note="Déjalo como está")
     done = await job
     assert done.status == "denied" and "Déjalo como está" in done.text and target.read_text() == "original"
+    said = jarvis.db.value("SELECT message FROM events WHERE type = 'tool.denied' ORDER BY id DESC LIMIT 1")
+    assert said.startswith("No lo has autorizado: ") and "_" not in said and "busca otra vía" not in said, "eso es para el agente, no para ti"
 
 
 async def test_modificar_tras_el_si(jarvis):

@@ -14,7 +14,7 @@ from ..core.db import Database
 from ..core.errors import BudgetExceeded, JarvisError, RunCancelled, RunPaused, explain
 from ..core.events import EventBus
 from ..core.redact import redact, redact_data
-from ..core.util import CLIPPED, clip, dumps, new_id, now_iso
+from ..core.util import CLIPPED, clip, dumps, new_id, now_iso, one_line
 from ..llm.base import ToolCall
 from .approvals import ApprovalService, fingerprint
 from .policy import Policy
@@ -207,7 +207,7 @@ class ToolExecutor:
         )
         self._bus.emit(
             "tool.finished" if status == "ok" else "tool.failed",
-            tool.title if status == "ok" else f"{tool.title}: {(error or status)[:300]}",
+            tool.title if status == "ok" else f"{tool.title}: {one_line(error or status, 300)}",
             level="info" if status == "ok" else "warning",
             actor=ctx.agent_id,
             run_id=ctx.run_id,
@@ -238,9 +238,10 @@ class ToolExecutor:
                 "created_at": now_iso(),
             },
         )
+        title = self._registry.get(call.name).title if call.name in self._registry else call.name[:80]
         self._bus.emit(
             "tool.denied" if status == "denied" else "tool.failed",
-            f"{call.name[:80]}: {text}",
+            f"No lo has autorizado: {title}" if code == "user_denied" else f"{title}: {one_line(text, 300)}",
             level="warning",
             actor=ctx.agent_id,
             run_id=ctx.run_id,

@@ -134,6 +134,11 @@ def one_line(text: str, limit: int = 140) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 
+def amount(number: int, one: str, many: str = "") -> str:
+    """«1 tarea», «3 tareas», «2 por confirmar»."""
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
 def estimate_tokens(text: str) -> int:
     """Aproximación conservadora para español (unos 3,4 caracteres por token)."""
     return int(len(text) / 3.4) + 1

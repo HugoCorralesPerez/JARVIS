@@ -17,7 +17,7 @@ from ..core.db import Database, Row
 from ..core.errors import Invalid, JarvisError, NotFound
 from ..core.events import CHAIN, EventBus
 from ..core.search import fts_query, fuse
-from ..core.util import dumps, new_id, now_iso, one_line
+from ..core.util import amount, dumps, new_id, now_iso, one_line
 from ..core.vectors import VectorIndex
 from ..llm.gateway import ModelGateway
 from .chunking import split
@@ -193,7 +193,7 @@ class KnowledgeService:
         final = self.get(document_id)
         self._bus.emit(
             "document.indexed",
-            f"Documento listo: {final['title']} ({len(chunks)} fragmentos)",
+            f"Documento listo: {final['title']} ({amount(len(chunks), 'fragmento')})",
             level="info" if status == "ready" else "warning",
             project_id=final["project_id"],
             data={"document": self._brief(final), "chunks": len(chunks), "first": not document["chars"]},
