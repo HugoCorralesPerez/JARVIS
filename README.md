@@ -69,3 +69,7 @@ scripts/          Construcción, pruebas, comparativa de modelos, documentación
 data/             Tus datos. No se comparte ni se sube a Git
 .runtime/         Programas y modelos descargados. Se puede regenerar
 ```
+
+## Licencia
+
+[MIT](LICENSE). Los modelos y programas que descarga `./jarvis setup` conservan [sus propias licencias](docs/ARCHITECTURE.md).
