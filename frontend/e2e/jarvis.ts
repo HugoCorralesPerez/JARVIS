@@ -40,6 +40,12 @@ export const test = base.extend<{ quiet: RegExp[]; watch: void }, Options & { ja
     { scope: 'worker', timeout: 60_000 },
   ],
   baseURL: async ({ jarvis }, use) => use(jarvis.url),
+  /** El motor de Safari da por interrumpida una visita si empieza milisegundos después de la anterior. Nadie navega así: se repite. */
+  page: async ({ page, browserName }, use) => {
+    const visit = page.goto.bind(page)
+    if (browserName === 'webkit') page.goto = (url, options) => visit(url, options).catch((e) => (/interrupted/.test(String(e)) ? visit(url, options) : Promise.reject(e)))
+    await use(page)
+  },
   /** Errores de consola que una prueba provoca a propósito. */
   quiet: [[], { option: true }],
   /** Ninguna prueba se da por buena si la página ha dado errores por debajo. */
