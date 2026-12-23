@@ -99,6 +99,16 @@ def test_con_poca_bateria_manda_la_bateria(jarvis, monkeypatch, percent, plugged
     assert not keeper.active
 
 
+def test_el_registro_nombra_los_ajustes_como_la_interfaz(jarvis):
+    """Decía «Ajustes de autonomy modificados: keep_awake»."""
+    from jarvis.core.settings import SECTIONS, TITLES
+
+    assert SECTIONS.keys() == TITLES.keys()
+    jarvis.settings.update("autonomy", {"max_attempts": 3})
+    last = jarvis.db.one("SELECT message, data FROM events WHERE type = 'settings.updated' ORDER BY id DESC LIMIT 1")
+    assert last["message"] == "Ajustes cambiados: Autonomía" and "max_attempts" in last["data"], "qué cambió queda en el detalle"
+
+
 def test_un_ajuste_corrupto_no_impide_arrancar(jarvis):
     jarvis.db.execute("INSERT OR REPLACE INTO settings VALUES ('permissions', '{\"levels\": {\"4\": \"auto\"}}', ?)", (now_iso(),))
     jarvis.settings.reload()

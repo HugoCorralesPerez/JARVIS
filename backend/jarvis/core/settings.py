@@ -156,6 +156,17 @@ SECTIONS: dict[str, type[Section]] = {
     "autonomy": Autonomy,
     "dashboard": Dashboard,
 }
+# Como se llaman en la interfaz: el registro lo lees tú.
+TITLES = {
+    "general": "General",
+    "models": "Modelos",
+    "memory": "Memoria",
+    "permissions": "Permisos",
+    "integrations": "Integraciones",
+    "voice": "Voz",
+    "autonomy": "Autonomía",
+    "dashboard": "Portada",
+}
 
 
 class SettingsStore:
@@ -175,7 +186,7 @@ class SettingsStore:
                 self._cache[name] = model()
                 self._bus.emit(
                     "settings.reset",
-                    f"Los ajustes de «{name}» no eran válidos y se han restaurado",
+                    f"Los ajustes de {TITLES[name]} no eran válidos y se han restaurado",
                     level="warning",
                     data={"error": str(error)[:500]},
                 )
@@ -218,7 +229,7 @@ class SettingsStore:
             if changed:
                 self._bus.emit(
                     "settings.updated",
-                    f"Ajustes de {name} modificados: {', '.join(changed)}",
+                    f"Ajustes cambiados: {TITLES[name]}",
                     actor=actor,
                     data={"section": name, "changed": changed},
                 )
