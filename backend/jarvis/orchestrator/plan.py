@@ -58,9 +58,9 @@ class MissionPlan(BaseModel):
 
     def _tidy(self) -> None:
         """Lo que el resumen y los criterios dicen de las tareas tiene que coincidir con las que hay."""
-        said = [sentence for sentence in re.split(r"(?<=[.;])\s+", self.summary) if not RECAST.search(sentence)]
-        self.summary = " ".join(said) or f"El objetivo se divide en {len(self.tasks)} tareas."
-        self.summary = COUNTED.sub(lambda said: f"{len(self.tasks)} {said[1]}" if len(self.tasks) > 1 else "una sola tarea", self.summary)
+        count = f"{len(self.tasks)} tareas" if len(self.tasks) > 1 else "una sola tarea"
+        kept = [sentence for sentence in re.split(r"(?<=[.;])\s+", self.summary) if not RECAST.search(sentence)]
+        self.summary = COUNTED.sub(lambda said: said[1] + count, " ".join(kept) or f"El objetivo se divide en {count}.", count=1)
         numbers = {c: [int(n) for n in re.findall(r"(?i)\btarea\s+(\d+)", c)] for c in self.success_criteria}
         self.success_criteria = [
             c for c, cited in numbers.items() if all(1 <= n <= len(self.tasks) for n in cited)
@@ -76,9 +76,17 @@ MEASURING = re.compile(
 )
 TESTING = re.compile(r"(?i)^\W*(?:prob|prueb|test|valid|verific|ejecu\w+\s+(?:de\s+)?(?:las\s+)?(?:prueb|test))")
 DATA = re.compile(r"\.(?:csv|tsv|xlsx|json|db|sqlite)\b")
-# Frases sobre cómo se ha rehecho el plan: a quien tiene que aprobarlo no le dicen nada.
-RECAST = re.compile(r"(?i)\b(?:elimin|suprim|descart|quit|cumpl|respet)\w*\b.*\b(?:tareas?|reglas?)\b")
-COUNTED = re.compile(r"(?i)\b(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho)\s+(tareas?|pasos|fases|etapas)\b")
+# Frases sobre cómo se ha rehecho el plan: a quien tiene que aprobarlo no le dicen nada. «Una aplicación para crear y eliminar
+# tareas» no es una de ellas: tiene que hablar de algo ya hecho («se eliminó la tarea…») o de las reglas del plan.
+RECAST = re.compile(
+    r"(?i)\b(?:se|he|ha|han|hemos)\s+(?:han?\s+)?(?:elimin|suprim|descart|quit)(?:ad[oa]s?|[oó]|aron|an?)\s+(?:la|las|una|dos|esa|esas)\s+tareas?\b"
+    r"|\b(?:cumpl|respet|sig)\w+\s+(?:con\s+)?(?:todas\s+)?(?:la|las)\s+reglas?\s+(?:de\s+(?:que|la\s+planificaci[oó]n|los?\s+planes?)|del\s+plan|indicad|dad|fijad|establecid)"
+)
+# En cuántas tareas se divide el trabajo, no cualquier número de tareas: «permite añadir una tarea» no habla del plan.
+COUNTED = re.compile(
+    r"(?i)(\bplan de\s+|\b(?:divid|repart|organiz|estructur|descomp|consta|compuest|compon)\w*\b[^.;\n]{0,60}?\b)"
+    r"(?:\d+|una|dos|tres|cuatro|cinco|seis|siete|ocho)\s+tareas?\b"
+)
 
 MAKERS = {
     ".md": ("document_create", "files_write", "code_run"),

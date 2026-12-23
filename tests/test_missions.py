@@ -471,6 +471,8 @@ def test_un_plan_no_pide_medir_lo_que_nadie_pidio():
     assert shape.model_validate(draft).summary == "Se divide en 3 tareas. El informe lo integra todo.", "al usuario no le importan los borradores"
     assert shape.model_validate({**draft, "summary": "Se quitó una tarea"}).summary == "El objetivo se divide en 3 tareas."
     assert shape.model_validate({**draft, "summary": "Se eliminan los pedidos repetidos."}).summary == "Se eliminan los pedidos repetidos."
+    app = "El prototipo permite añadir una tarea y eliminar las tareas hechas. Se reparte entre dos agentes en 7 tareas. Carga dos tareas de ejemplo."
+    assert shape.model_validate({**draft, "summary": app}).summary == app.replace("7 tareas", "3 tareas"), "no toda tarea es del plan"
     assert plan_shape(team, goal=goal).model_validate({**draft, "tasks": [draft["tasks"][0], report]}), "el informe sí tiene sentido"
     assert plan_shape(team, goal="Desarrolla un prototipo y mide su rendimiento").model_validate(draft)
     draft["tasks"][0]["deliverable"] = "ventas.csv"
